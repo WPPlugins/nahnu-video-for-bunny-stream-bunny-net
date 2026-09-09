@@ -1,0 +1,30 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "nahnu/video-grid",
+	"title": "Nahnu Video Grid",
+	"category": "media",
+	"icon": "grid-view",
+	"description": "Show a 1–6 column grid of Bunny Stream videos, filterable by category or tag.",
+	"keywords": [ "bunny", "stream", "video", "grid", "nahnu" ],
+	"textdomain": "nahnu-video-for-bunny-stream-bunny-net",
+	"attributes": {
+		"columns": { "type": "number", "default": 3 },
+		"columnsTablet": { "type": "number", "default": 2 },
+		"columnsMobile": { "type": "number", "default": 1 },
+		"pickMode": { "type": "string", "default": "filter" },
+		"videoIds": { "type": "string", "default": "" },
+		"category": { "type": "string", "default": "" },
+		"tag": { "type": "string", "default": "" },
+		"count": { "type": "number", "default": 9 },
+		"orderby": { "type": "string", "default": "date" },
+		"order": { "type": "string", "default": "DESC" }
+	},
+	"supports": {
+		"html": false,
+		"align": [ "wide", "full" ]
+	},
+	"editorScript": "nahnu-video-blocks-editor",
+	"editorStyle": "nahnu-video-blocks-editor-style",
+	"style": "nahnu-video-frontend"
+}

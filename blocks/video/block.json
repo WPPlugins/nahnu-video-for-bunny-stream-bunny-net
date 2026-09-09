@@ -1,0 +1,29 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "nahnu/video",
+	"title": "Nahnu Video",
+	"category": "media",
+	"icon": "video-alt3",
+	"description": "Embed a single Bunny Stream video, a plain player, exactly as Bunny's own embed works.",
+	"keywords": [ "bunny", "stream", "video", "nahnu" ],
+	"textdomain": "nahnu-video-for-bunny-stream-bunny-net",
+	"attributes": {
+		"videoId": { "type": "string", "default": "" },
+		"label": { "type": "string", "default": "" },
+		"labelPosition": { "type": "string", "default": "top-right" },
+		"labelBg": { "type": "string", "default": "" },
+		"labelColor": { "type": "string", "default": "" },
+		"note": { "type": "string", "default": "" },
+		"notePosition": { "type": "string", "default": "top-right" },
+		"autoplay": { "type": "string", "default": "" },
+		"preload": { "type": "string", "default": "" }
+	},
+	"supports": {
+		"html": false,
+		"align": [ "wide", "full" ]
+	},
+	"editorScript": "nahnu-video-blocks-editor",
+	"editorStyle": "nahnu-video-blocks-editor-style",
+	"style": "nahnu-video-frontend"
+}

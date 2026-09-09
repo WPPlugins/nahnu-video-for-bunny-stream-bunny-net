@@ -1,0 +1,90 @@
+/**
+ * Nahnu Video. Usage documentation page styles.
+ * Only enqueued on edit.php?post_type=nahnu_video&page=nahnu-video-usage.
+ */
+
+.nahnu-video-docs .nahnu-card {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 2px;
+	padding: 20px 24px 24px;
+	margin: 20px 0;
+	max-width: 900px;
+}
+.nahnu-video-docs .nahnu-card h2 {
+	font-size: 16px;
+	margin: 0 0 4px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid #eee;
+}
+.nahnu-video-docs .nahnu-card h3 {
+	font-size: 13px;
+	margin: 24px 0 10px;
+}
+.nahnu-video-docs .nahnu-card-desc {
+	color: #646970;
+	font-size: 13px;
+	margin: 8px 0 18px;
+}
+
+.nahnu-doc-steps { margin-left: 20px; }
+.nahnu-doc-steps li { margin-bottom: 6px; }
+
+.nahnu-doc-list { margin-left: 20px; list-style: disc; }
+.nahnu-doc-list li { margin-bottom: 6px; }
+
+.nahnu-doc-example {
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 3px;
+	padding: 10px 12px;
+	margin-bottom: 10px;
+}
+.nahnu-doc-example-code {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.nahnu-doc-example-code code {
+	background: #1d2327;
+	color: #e2e2e2;
+	padding: 8px 10px;
+	border-radius: 3px;
+	font-size: 12.5px;
+	white-space: pre-wrap;
+	word-break: break-word;
+	flex: 1;
+}
+.nahnu-doc-example-explain {
+	margin: 8px 0 0;
+	font-size: 12.5px;
+	color: #50575e;
+}
+
+.nahnu-copy-btn {
+	display: inline-flex !important;
+	align-items: center;
+	justify-content: center;
+	padding: 0 !important;
+	width: 28px;
+	height: 28px;
+	min-height: 28px !important;
+	flex-shrink: 0;
+}
+.nahnu-copy-btn.is-copied { border-color: #4a7c3f !important; color: #4a7c3f !important; }
+
+.nahnu-doc-table {
+	margin-top: 4px;
+}
+.nahnu-doc-table code {
+	background: #f0f0f1;
+	padding: 1px 5px;
+	border-radius: 2px;
+	font-size: 12px;
+}
+.nahnu-doc-table td,
+.nahnu-doc-table th {
+	font-size: 12.5px;
+	padding: 8px 10px;
+	vertical-align: top;
+}
