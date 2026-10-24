@@ -27,6 +27,8 @@ class Nahnu_Video_Sync {
 	const META_THUMBNAIL_FILENAME = '_nahnu_video_thumbnail_filename';
 	const META_VIEWS              = '_nahnu_video_views';
 	const META_STATUS             = '_nahnu_video_bunny_status'; // Bunny's own encoding status (e.g. "finished").
+	const META_SOURCE             = '_nahnu_video_source';        // Who imported it via the integration API, e.g. "wp-media-cloud".
+	const META_ATTACHMENT_ID      = '_nahnu_video_attachment_id'; // Media Library attachment the video came from, if any.
 
 	/** Cron hook name. */
 	const CRON_HOOK = 'nahnu_video_cron_sync';
@@ -135,19 +137,23 @@ class Nahnu_Video_Sync {
 
 	/**
 	 * The actual sync: paginates through every video in the Bunny
-	 * library and upserts each into the CPT.
+	 * library and upserts each into the CPT. After a complete, error-free
+	 * pass it also moves posts whose GUID is no longer in the library to
+	 * the Trash (see trash_missing()).
 	 *
 	 * @param bool $manual Whether this run was user-triggered (affects only
 	 *                      the response payload, not the sync behavior).
-	 * @return array{created: int, updated: int, total: int}|WP_Error
+	 * @return array{created: int, updated: int, skipped: int, removed: int, total: int, manual: bool}|WP_Error
 	 */
 	public static function run_sync( $manual = false ) {
 		$api = new Nahnu_Video_Bunny_API();
 
-		$created = 0;
-		$updated = 0;
-		$page    = 1;
+		$created  = 0;
+		$updated  = 0;
+		$skipped  = 0;
+		$page     = 1;
 		$per_page = 100;
+		$seen     = array();
 
 		// Built once per sync run rather than looked up per video: without
 		// this, upsert_video() would run one individual meta_value query
@@ -167,19 +173,34 @@ class Nahnu_Video_Sync {
 			);
 
 			if ( is_wp_error( $response ) ) {
+				// Bail before trash_missing() ever runs: a half-finished
+				// listing must never be mistaken for "these videos are gone".
 				return $response;
 			}
 
 			$items = isset( $response['items'] ) && is_array( $response['items'] ) ? $response['items'] : array();
 
 			foreach ( $items as $bunny_video ) {
-				$was_created = self::upsert_video( $bunny_video, $guid_map );
-				$was_created ? $created++ : $updated++;
+				if ( ! empty( $bunny_video['guid'] ) ) {
+					$seen[ sanitize_text_field( $bunny_video['guid'] ) ] = true;
+				}
+
+				$result = self::upsert_video( $bunny_video, $guid_map );
+
+				if ( is_wp_error( $result ) ) {
+					$skipped++;
+				} elseif ( $result['is_new'] ) {
+					$created++;
+				} else {
+					$updated++;
+				}
 			}
 
 			$total_items = isset( $response['totalItems'] ) ? (int) $response['totalItems'] : count( $items );
 			$page++;
 		} while ( ( $page - 1 ) * $per_page < $total_items && ! empty( $items ) );
+
+		$removed = self::trash_missing( $guid_map, $seen );
 
 		Nahnu_Video_Settings::update(
 			array(
@@ -190,6 +211,8 @@ class Nahnu_Video_Sync {
 		$result = array(
 			'created' => $created,
 			'updated' => $updated,
+			'skipped' => $skipped,
+			'removed' => $removed,
 			'total'   => $created + $updated,
 			'manual'  => $manual,
 		);
@@ -199,11 +222,87 @@ class Nahnu_Video_Sync {
 		 * scheduled cron), the hook point for post-sync side effects
 		 * across the whole batch, e.g. sending a summary notification.
 		 *
-		 * @param array $result {created, updated, total, manual}
+		 * @param array $result {created, updated, skipped, removed, total, manual}
 		 */
 		do_action( 'nahnu_video_sync_completed', $result );
 
 		return $result;
+	}
+
+	/**
+	 * Moves posts whose Bunny GUID did not appear anywhere in a complete
+	 * library listing to the Trash (never a permanent delete, so anything
+	 * caught by mistake is one click to restore).
+	 *
+	 * Safety rails: it only runs after every page was fetched without an
+	 * error (run_sync() returns early otherwise), and it does nothing at
+	 * all when the listing came back completely empty, since "Bunny
+	 * returned zero videos" is far more likely to be a wrong library ID
+	 * or a temporary API problem than a library that was really emptied.
+	 *
+	 * @param array<string,int>  $guid_map Every existing GUID => post ID.
+	 * @param array<string,bool> $seen     Every GUID present in this listing.
+	 * @return int Number of posts moved to the Trash.
+	 */
+	private static function trash_missing( array $guid_map, array $seen ) {
+		if ( empty( $seen ) || empty( $guid_map ) ) {
+			return 0;
+		}
+
+		/**
+		 * Whether a full sync should move videos that no longer exist in
+		 * Bunny to the Trash. Return false to keep them instead.
+		 *
+		 * @param bool $enabled Default true.
+		 */
+		if ( ! apply_filters( 'nahnu_video_remove_missing_on_sync', true ) ) {
+			return 0;
+		}
+
+		$removed = 0;
+		foreach ( $guid_map as $guid => $post_id ) {
+			if ( isset( $seen[ $guid ] ) || 'trash' === get_post_status( $post_id ) ) {
+				continue;
+			}
+			if ( self::trash_post( (int) $post_id, (string) $guid, 'sync' ) ) {
+				$removed++;
+			}
+		}
+
+		return $removed;
+	}
+
+	/**
+	 * Trashes one nahnu_video post and fires nahnu_video_removed. Shared
+	 * by the full-sync cleanup above and Nahnu_Video_Integration::remove(),
+	 * so both paths behave identically. Never touches the video in Bunny.
+	 *
+	 * @param int    $post_id
+	 * @param string $guid
+	 * @param string $context 'sync' or 'remove'.
+	 * @return bool True if the post was moved to the Trash.
+	 */
+	public static function trash_post( $post_id, $guid, $context = 'remove' ) {
+		if ( ! $post_id || Nahnu_Video_Post_Type::POST_TYPE !== get_post_type( $post_id ) ) {
+			return false;
+		}
+
+		if ( ! wp_trash_post( $post_id ) ) {
+			return false;
+		}
+
+		/**
+		 * Fires after a video post was moved to the Trash because its
+		 * video is gone from Bunny (or another plugin said so). The
+		 * video in Bunny itself is never touched by this plugin.
+		 *
+		 * @param int    $post_id
+		 * @param string $guid
+		 * @param string $context 'sync' (missing from a full sync) or 'remove' (nahnu_video_remove()).
+		 */
+		do_action( 'nahnu_video_removed', $post_id, $guid, $context );
+
+		return true;
 	}
 
 	/**
@@ -250,26 +349,63 @@ class Nahnu_Video_Sync {
 	 * title, so renaming a video in Bunny updates the existing post
 	 * instead of creating a duplicate.
 	 *
-	 * @param array          $bunny_video Raw video object from Bunny's API.
-	 * @param array<string,int> $guid_map GUID => post_id map from build_guid_map(), so this
-	 *                                     doesn't have to run its own lookup query per video.
-	 * @return bool True if a new post was created, false if an existing one was updated.
+	 * Public so the integration API (nahnu_video_import() and friends)
+	 * runs exactly the same code path as a full sync.
+	 *
+	 * @param array             $bunny_video Raw video object from Bunny's API.
+	 * @param array<string,int> $guid_map    GUID => post_id map from build_guid_map(). Pass null
+	 *                                        (single-video imports) to look the GUID up directly.
+	 * @param array             $args {
+	 *     Optional. Extra context, used by the integration API.
+	 *
+	 *     @type string $source        Who imported it, e.g. 'wp-media-cloud'. Stored as post meta.
+	 *     @type int    $attachment_id Media Library attachment the video came from. Stored as post meta.
+	 *     @type string $context       'sync' (default), 'import' or 'refresh'.
+	 * }
+	 * @return array{post_id: int, is_new: bool}|WP_Error
 	 */
-	private static function upsert_video( array $bunny_video, array $guid_map = array() ) {
+	public static function upsert_video( array $bunny_video, $guid_map = null, array $args = array() ) {
+		$args = wp_parse_args(
+			$args,
+			array(
+				'source'        => '',
+				'attachment_id' => 0,
+				'context'       => 'sync',
+			)
+		);
+
 		$guid = isset( $bunny_video['guid'] ) ? sanitize_text_field( $bunny_video['guid'] ) : '';
 
 		if ( empty( $guid ) ) {
-			return false; // Malformed entry from the API, skip rather than create a junk post.
+			// Malformed entry from the API, skip rather than create a junk post.
+			return new WP_Error( 'nahnu_video_missing_guid', __( 'Bunny returned a video without a GUID.', 'nahnu-video-for-bunny-stream-bunny-net' ) );
 		}
 
-		// $guid_map is authoritative (built from every existing post),
-		// if $guid isn't a key in it, the video genuinely doesn't exist
-		// yet. No fallback query needed (or wanted: on a first sync with
-		// many new videos, falling back to a live lookup per video would
-		// undo most of the point of building the map).
-		$existing_id = $guid_map[ $guid ] ?? 0;
-		$title       = isset( $bunny_video['title'] ) ? sanitize_text_field( $bunny_video['title'] ) : __( '(untitled video)', 'nahnu-video-for-bunny-stream-bunny-net' );
+		// During a full sync $guid_map is authoritative (built from every
+		// existing post): if $guid isn't a key in it, the video genuinely
+		// doesn't exist yet. Single-video calls pass null and do one
+		// direct lookup instead.
+		if ( is_array( $guid_map ) ) {
+			$existing_id = $guid_map[ $guid ] ?? 0;
+		} else {
+			$existing_id = Nahnu_Video_Data::get_post_by_guid( $guid );
+		}
 
+		/**
+		 * Whether a video should be imported/updated at all. Return false
+		 * to skip it, e.g. to leave out videos from one Bunny collection,
+		 * or to wait until encoding has finished.
+		 *
+		 * @param bool  $should      Default true.
+		 * @param array $bunny_video Raw video object from Bunny's API.
+		 * @param int   $existing_id Existing post ID, 0 if this would be a new import.
+		 * @param array $args        Import context (source, attachment_id, context).
+		 */
+		if ( ! apply_filters( 'nahnu_video_should_import', true, $bunny_video, (int) $existing_id, $args ) ) {
+			return new WP_Error( 'nahnu_video_import_skipped', __( 'Import skipped by the nahnu_video_should_import filter.', 'nahnu-video-for-bunny-stream-bunny-net' ) );
+		}
+
+		$title  = isset( $bunny_video['title'] ) && '' !== $bunny_video['title'] ? sanitize_text_field( $bunny_video['title'] ) : __( '(untitled video)', 'nahnu-video-for-bunny-stream-bunny-net' );
 		$is_new = empty( $existing_id );
 
 		$post_args = array(
@@ -283,16 +419,43 @@ class Nahnu_Video_Sync {
 			'post_status' => $is_new ? 'publish' : get_post_status( $existing_id ),
 		);
 
+		/**
+		 * Filters the post data right before the video post is created or
+		 * updated, e.g. to use a Media Library attachment's title and
+		 * description instead of Bunny's raw file name.
+		 *
+		 * ID and post_type are always restored afterwards, so this filter
+		 * can't accidentally point the write at a different post.
+		 *
+		 * @param array $post_args   Arguments for wp_insert_post().
+		 * @param array $bunny_video Raw video object from Bunny's API.
+		 * @param bool  $is_new      True for a brand-new import.
+		 * @param array $args        Import context (source, attachment_id, context).
+		 */
+		$post_args = (array) apply_filters( 'nahnu_video_insert_post_args', $post_args, $bunny_video, $is_new, $args );
+
+		$post_args['ID']        = $is_new ? 0 : $existing_id;
+		$post_args['post_type'] = Nahnu_Video_Post_Type::POST_TYPE;
+
 		$post_id = wp_insert_post( $post_args, true );
 
 		if ( is_wp_error( $post_id ) ) {
-			return false;
+			return $post_id;
 		}
 
 		update_post_meta( $post_id, self::META_GUID, $guid );
 		update_post_meta( $post_id, self::META_DURATION, isset( $bunny_video['length'] ) ? (int) $bunny_video['length'] : 0 );
 		update_post_meta( $post_id, self::META_VIEWS, isset( $bunny_video['views'] ) ? (int) $bunny_video['views'] : 0 );
-		update_post_meta( $post_id, self::META_STATUS, isset( $bunny_video['status'] ) ? sanitize_text_field( $bunny_video['status'] ) : '' );
+		update_post_meta( $post_id, self::META_STATUS, isset( $bunny_video['status'] ) ? sanitize_text_field( (string) $bunny_video['status'] ) : '' );
+
+		// Only written when a caller says where the video came from, so a
+		// plain sync never wipes the source another plugin recorded.
+		if ( '' !== $args['source'] ) {
+			update_post_meta( $post_id, self::META_SOURCE, sanitize_key( $args['source'] ) );
+		}
+		if ( $args['attachment_id'] ) {
+			update_post_meta( $post_id, self::META_ATTACHMENT_ID, absint( $args['attachment_id'] ) );
+		}
 
 		// Bunny only uses "thumbnail.jpg" for the auto-generated
 		// default cover photo. The moment someone picks a different
@@ -310,18 +473,22 @@ class Nahnu_Video_Sync {
 		update_post_meta( $post_id, self::META_THUMB_URL, esc_url_raw( $urls['thumbnail'] ) );
 
 		/**
-		 * Fires after one video has been created or updated from a sync
-		 * run, the hook point for another plugin to react to a video
-		 * appearing/changing (e.g. auto-tag based on the Bunny title,
-		 * notify someone, mirror it into another system).
+		 * Fires after one video has been created or updated, by a full
+		 * sync, nahnu_video_import() or nahnu_video_refresh(). The hook
+		 * point for another plugin to react to a video appearing or
+		 * changing (auto-tag it, notify someone, mirror it elsewhere).
 		 *
 		 * @param int   $post_id     The nahnu_video post ID.
 		 * @param array $bunny_video Raw video object from Bunny's API.
 		 * @param bool  $is_new      True if this was a brand-new import, false if an existing video was updated.
+		 * @param array $args        Import context: source, attachment_id, context ('sync', 'import' or 'refresh').
 		 */
-		do_action( 'nahnu_video_synced', $post_id, $bunny_video, $is_new );
+		do_action( 'nahnu_video_synced', $post_id, $bunny_video, $is_new, $args );
 
-		return $is_new;
+		return array(
+			'post_id' => (int) $post_id,
+			'is_new'  => $is_new,
+		);
 	}
 
 }

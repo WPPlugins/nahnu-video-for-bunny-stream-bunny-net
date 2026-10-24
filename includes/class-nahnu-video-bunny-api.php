@@ -37,8 +37,59 @@ class Nahnu_Video_Bunny_API {
 	 * @param string|null $api_key
 	 */
 	public function __construct( $library_id = null, $api_key = null ) {
-		$this->library_id = $library_id ?? Nahnu_Video_Settings::get( 'library_id' );
-		$this->api_key    = $api_key ?? Nahnu_Video_Settings::get( 'api_key' );
+		// Explicit arguments (the Test Connection button) always win, so
+		// the credentials filter can never make that test check something
+		// other than what the person just typed.
+		if ( null !== $library_id || null !== $api_key ) {
+			$this->library_id = (string) $library_id;
+			$this->api_key    = (string) $api_key;
+			return;
+		}
+
+		$credentials      = self::credentials();
+		$this->library_id = $credentials['library_id'];
+		$this->api_key    = $credentials['api_key'];
+	}
+
+	/**
+	 * The Bunny Stream Library ID and API key this plugin uses, after the
+	 * nahnu_video_bunny_credentials filter. Every API call, CDN/embed URL
+	 * and webhook check reads credentials through here.
+	 *
+	 * @return array{library_id: string, api_key: string}
+	 */
+	public static function credentials() {
+		$credentials = array(
+			'library_id' => (string) Nahnu_Video_Settings::get( 'library_id', '' ),
+			'api_key'    => (string) Nahnu_Video_Settings::get( 'api_key', '' ),
+		);
+
+		/**
+		 * Filters the Bunny Stream credentials, so another plugin that
+		 * already stores them (e.g. an offload plugin) can share its own
+		 * instead of the site owner entering them twice. A good callback
+		 * only fills in values that are empty here, so anything the site
+		 * owner typed into Settings still wins. Return the array unchanged
+		 * to keep this plugin's own values. The CDN Pull Zone is not part
+		 * of this; it always comes from this plugin's Settings.
+		 *
+		 * @param array $credentials { library_id: string, api_key: string }
+		 */
+		$filtered = apply_filters( 'nahnu_video_bunny_credentials', $credentials );
+
+		return array(
+			'library_id' => isset( $filtered['library_id'] ) ? trim( (string) $filtered['library_id'] ) : $credentials['library_id'],
+			'api_key'    => isset( $filtered['api_key'] ) ? trim( (string) $filtered['api_key'] ) : $credentials['api_key'],
+		);
+	}
+
+	/**
+	 * The Library ID this instance talks to.
+	 *
+	 * @return string
+	 */
+	public function get_library_id() {
+		return (string) $this->library_id;
 	}
 
 	/**

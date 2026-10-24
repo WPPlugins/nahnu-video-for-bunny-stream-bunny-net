@@ -324,6 +324,10 @@ class Nahnu_Video_Admin_Docs {
 					__( 'Renders a video using this plugin\'s own markup, the exact same output as [bunny_video]. Drop it into a theme template or another plugin\'s output directly.', 'nahnu-video-for-bunny-stream-bunny-net' )
 				);
 				self::example(
+					"echo nahnu_video_render( \$guid, array( 'autoplay' => true ) );",
+					__( 'Same thing with a post ID or Bunny GUID as the first argument. A GUID works even before the video has been imported.', 'nahnu-video-for-bunny-stream-bunny-net' )
+				);
+				self::example(
 					"echo nahnu_video_render_grid( array( 'category' => 'tutorials', 'columns' => 4 ) );",
 					__( 'Same idea, for the [bunny_grid] output.', 'nahnu-video-for-bunny-stream-bunny-net' )
 				);
@@ -342,6 +346,69 @@ class Nahnu_Video_Admin_Docs {
 				?>
 			</div>
 
+			<!-- Developer API: integration for plugins that upload to Bunny -->
+			<div class="nahnu-card">
+				<h2><?php esc_html_e( 'Developer API: integration for plugins that upload to Bunny', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h2>
+				<p class="nahnu-card-desc"><?php esc_html_e( 'For a plugin that puts videos into Bunny Stream itself (an offload plugin, an upload form, a course builder). Tell Nahnu Video about one video by its Bunny GUID and it shows up here right away, instead of at the next sync. Every call fetches the video\'s real data from Bunny with Nahnu Video\'s own API key, so callers only say which video to look at. Nahnu Video never deletes or changes anything in Bunny.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+
+				<h3><?php esc_html_e( '1. Check Nahnu Video is there', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h3>
+				<?php
+				self::example(
+					"if ( function_exists( 'nahnu_video_api_version' )\n\t&& version_compare( nahnu_video_api_version(), '1.0', '>=' )\n\t&& nahnu_video_library_id() === \$my_library_id ) {\n\t// Safe to use everything below.\n}",
+					__( 'nahnu_video_api_version() is the integration API version, not the plugin version. Comparing Library IDs matters: GUIDs from a different Bunny library never resolve here. You can also hook the nahnu_video_loaded action, which fires once everything is ready.', 'nahnu-video-for-bunny-stream-bunny-net' )
+				);
+				?>
+
+				<h3><?php esc_html_e( '2. After uploading a video to Bunny', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h3>
+				<?php
+				self::example(
+					"\$post_id = nahnu_video_import( \$guid, array(\n\t'library_id'    => \$library_id,\n\t'source'        => 'my-plugin',\n\t'attachment_id' => \$attachment_id,\n) );",
+					__( 'Creates (or updates) the video\'s Nahnu Video post and returns its post ID, or a WP_Error. All three arguments are optional. source and attachment_id are saved on the post so either plugin can link to the other. While Bunny is still encoding, Nahnu Video checks back automatically (after 1, 2, 5, 10, 15, 30 and 60 minutes) until the thumbnail and duration are final.', 'nahnu-video-for-bunny-stream-bunny-net' )
+				);
+				self::example(
+					"do_action( 'nahnu_video_import_guid', \$guid, array( 'source' => 'my-plugin' ) );",
+					__( 'The same thing without a return value. Use this to avoid depending on Nahnu Video at all: if it isn\'t active, the action simply does nothing.', 'nahnu-video-for-bunny-stream-bunny-net' )
+				);
+				?>
+
+				<h3><?php esc_html_e( '3. When a video changes or is deleted', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h3>
+				<?php
+				self::example(
+					"nahnu_video_refresh( \$guid );\n// or: do_action( 'nahnu_video_refresh_guid', \$guid );",
+					__( 'Re-pulls title, duration, thumbnail, encoding status and views for a video that is already imported. Returns a WP_Error (nahnu_video_not_imported) if it isn\'t, unless you pass array( \'import_if_missing\' => true ).', 'nahnu-video-for-bunny-stream-bunny-net' )
+				);
+				self::example(
+					"nahnu_video_remove( \$guid );\n// or: do_action( 'nahnu_video_remove_guid', \$guid );",
+					__( 'Call after deleting the video from Bunny. Moves its post to the Trash (restorable). A full Sync Now does the same for any video that no longer exists in Bunny.', 'nahnu-video-for-bunny-stream-bunny-net' )
+				);
+				?>
+
+				<h3><?php esc_html_e( '4. Look things up', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h3>
+				<?php
+				self::attribute_table(
+					array(
+						array( 'nahnu_video_get_post_id( $guid )', 'int', '0', __( 'Post ID for a GUID, without importing anything. 0 if not imported (or trashed).', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_get_guid( $post_id )', 'string', "''", __( 'The Bunny GUID stored on a Nahnu Video post.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_get_post_id_by_attachment( $id )', 'int', '0', __( 'The Nahnu Video post imported with that attachment_id.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_library_id()', 'string', "''", __( 'The Bunny Library ID Nahnu Video is connected to.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_api_version()', 'string', '1.0', __( 'Integration API version.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_webhook_url()', 'string', "''", __( 'The Bunny webhook URL. Contains a secret, so show it to admins only.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+					)
+				);
+				?>
+
+				<h3><?php esc_html_e( '5. Share Bunny credentials (optional)', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h3>
+				<?php
+				self::example(
+					"add_filter( 'nahnu_video_bunny_credentials', function( \$creds ) {\n\tif ( '' === \$creds['library_id'] ) {\n\t\t\$creds['library_id'] = my_plugin_get_library_id();\n\t\t\$creds['api_key']    = my_plugin_get_api_key();\n\t}\n\treturn \$creds;\n} );",
+					__( 'Lets a plugin that already stores the Bunny Library ID and API key hand them to Nahnu Video, so they aren\'t entered twice. Only fill in empty values so whatever is typed into Settings still wins. The CDN Pull Zone always comes from Nahnu Video\'s own Settings.', 'nahnu-video-for-bunny-stream-bunny-net' )
+				);
+				?>
+
+				<h3><?php esc_html_e( 'Bunny webhook', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h3>
+				<p><?php esc_html_e( 'An administrator can copy the webhook URL from Nahnu Video → Settings → Bunny Webhook and paste it into Bunny (Stream → your library → API → Webhook URL). Bunny then calls it when a video is uploaded, finishes encoding or changes, and Nahnu Video imports or refreshes that video within seconds. It works for videos uploaded straight to the Bunny dashboard too. The URL contains a secret key; anything without it is refused.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+			</div>
+
 			<!-- Developer API: hooks & filters -->
 			<div class="nahnu-card">
 				<h2><?php esc_html_e( 'Developer API: hooks & filters', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h2>
@@ -350,8 +417,15 @@ class Nahnu_Video_Admin_Docs {
 				<h3><?php esc_html_e( 'Actions', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h3>
 				<?php self::attribute_table(
 					array(
-						array( 'nahnu_video_synced', '$post_id, $bunny_video, $is_new', '', __( 'Fires after one video is created/updated during a sync.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
-						array( 'nahnu_video_sync_completed', '$result', '', __( 'Fires after a full sync run finishes. $result has created/updated/total/manual.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_synced', '$post_id, $bunny_video, $is_new, $args', '', __( 'Fires after one video is created/updated, by a sync, an import or a refresh. $args has source, attachment_id and context (sync, import or refresh).', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_sync_completed', '$result', '', __( 'Fires after a full sync run finishes. $result has created/updated/skipped/removed/total/manual.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_import_guid', '$guid, $args', __( 'you fire it', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Fire this to import one video. Same as nahnu_video_import().', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_refresh_guid', '$guid, $args', __( 'you fire it', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Fire this to refresh one video. Same as nahnu_video_refresh().', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_remove_guid', '$guid, $args', __( 'you fire it', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Fire this after deleting a video from Bunny. Same as nahnu_video_remove().', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_removed', '$post_id, $guid, $context', '', __( 'Fires after a video post is moved to the Trash because its video is gone from Bunny. $context is sync or remove.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_deleted', '$guid, $post_id, $attachment_id', '', __( 'Fires just before a video post is permanently deleted. Nahnu Video never deletes the video in Bunny; that choice is yours.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_webhook_received', '$guid, $status, $payload', '', __( 'Fires for every authenticated Bunny webhook for this library, before Nahnu Video acts on it.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_loaded', '$api_version', '', __( 'Fires once Nahnu Video has loaded and every function and hook is ready.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'nahnu_video_stats_refreshed', '$post_id, $stats', '', __( 'Fires after a video\'s watch-time stats are freshly pulled from Bunny.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'nahnu_video_term_added', '$post_id, $taxonomy, $term_id', '', __( 'Fires after a category/tag is attached via the inline chip editor.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'nahnu_video_term_removed', '$post_id, $taxonomy, $term_id', '', __( 'Fires after a category/tag is detached.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
@@ -372,6 +446,12 @@ class Nahnu_Video_Admin_Docs {
 						array( 'nahnu_video_stats', '$stats, $post_id', 'array', __( 'Adjust or add to the stats array returned for a video.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'nahnu_video_can_edit_terms', '$can_edit, $post_id, $user_id', 'bool', __( 'Loosen or tighten who may add/remove categories/tags inline.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'nahnu_video_default_settings', '$defaults', 'array', __( 'Pre-seed different default settings (e.g. from a starter theme).', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_bunny_credentials', '$credentials', 'array', __( 'Supply the Bunny Library ID and API key from another plugin. Keys: library_id, api_key.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_should_import', '$should, $bunny_video, $existing_id, $args', 'bool', __( 'Return false to skip a video during sync, import or refresh.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_insert_post_args', '$post_args, $bunny_video, $is_new, $args', 'array', __( 'Change the post data before a video post is saved, e.g. use a Media Library attachment\'s title instead of Bunny\'s file name.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_remove_missing_on_sync', '$enabled', 'bool', __( 'Return false to stop Sync Now trashing videos that no longer exist in Bunny.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_refresh_retry_delays', '$delays, $guid', 'int[]', __( 'Seconds between "still encoding?" checks after an import. An empty array turns them off.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_webhook_imports_new', '$import, $guid', 'bool', __( 'Return false so the webhook only refreshes videos already here and never imports new ones.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 					)
 				); ?>
 

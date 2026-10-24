@@ -10,9 +10,9 @@
  * main plugin file rather than picked up by the class autoloader,
  * since it defines functions, not a class.
  *
- * Every function here is a thin wrapper around Nahnu_Video_Stats, this
- * file adds no logic of its own, just a stable, documented public name
- * for it.
+ * Every function here is a thin wrapper around one of the plugin's
+ * classes (Stats, Render, Data, Integration). This file adds no logic of
+ * its own, just a stable, documented public name for each one.
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -152,19 +152,31 @@ if ( ! function_exists( 'nahnu_video_render' ) ) {
 	 * Useful for a theme template or another plugin that wants to drop
 	 * a video into its own output without writing a shortcode string.
 	 *
-	 * Example:
+	 * The first argument can be the full attribute array, or just a post
+	 * ID / Bunny GUID with the other attributes as a second array. A GUID
+	 * works even before the video has been imported.
+	 *
+	 * Examples:
 	 *
 	 *     echo nahnu_video_render( array( 'id' => 123, 'label' => 'Featured' ) );
+	 *     echo nahnu_video_render( $guid, array( 'autoplay' => true ) );
 	 *
-	 * @param array $args Same shape [bunny_video] accepts, see the
-	 *                     attribute table on the Usage admin page.
+	 * The output goes through the nahnu_video_html filter, the hook for
+	 * changing the final embed HTML.
+	 *
+	 * @param array|int|string $args_or_id Same shape [bunny_video] accepts, or a post ID / GUID.
+	 * @param array            $args       Extra attributes when the first argument is an ID/GUID.
 	 * @return string HTML.
 	 */
-	function nahnu_video_render( array $args ) {
+	function nahnu_video_render( $args_or_id, array $args = array() ) {
 		if ( ! class_exists( 'Nahnu_Video_Render' ) ) {
 			return '';
 		}
-		return Nahnu_Video_Render::render_video( $args );
+		if ( ! is_array( $args_or_id ) ) {
+			$args['id']  = (string) $args_or_id;
+			$args_or_id = $args;
+		}
+		return Nahnu_Video_Render::render_video( $args_or_id );
 	}
 }
 
@@ -274,5 +286,166 @@ if ( ! function_exists( 'nahnu_video_get_related' ) ) {
 			return array();
 		}
 		return Nahnu_Video_Data::get_related_videos( $post_id, $count );
+	}
+}
+
+/* =========================================================
+ * Integration API: for plugins that put videos into Bunny Stream
+ * themselves (an offload plugin, an upload form, a course builder) and
+ * want Nahnu Video to know about one specific video right away instead
+ * of waiting for the next full sync. See Nahnu_Video_Integration.
+ *
+ * Every function takes a Bunny video GUID. The matching actions
+ * (nahnu_video_import_guid, nahnu_video_refresh_guid,
+ * nahnu_video_remove_guid) do the same thing without a return value,
+ * and are safely ignored when Nahnu Video isn't active.
+ * ========================================================= */
+
+if ( ! function_exists( 'nahnu_video_api_version' ) ) {
+	/**
+	 * Version of the integration API (not the plugin version). Check it
+	 * once to know which integration functions and hooks exist.
+	 *
+	 * Example:
+	 *
+	 *     if ( function_exists( 'nahnu_video_api_version' ) && version_compare( nahnu_video_api_version(), '1.0', '>=' ) ) {
+	 *         // Every function below is available.
+	 *     }
+	 *
+	 * @return string e.g. "1.0".
+	 */
+	function nahnu_video_api_version() {
+		return class_exists( 'Nahnu_Video_Integration' ) ? Nahnu_Video_Integration::API_VERSION : '0';
+	}
+}
+
+if ( ! function_exists( 'nahnu_video_library_id' ) ) {
+	/**
+	 * The Bunny Stream Library ID Nahnu Video is connected to. Compare it
+	 * with your own before sending GUIDs: GUIDs from another library will
+	 * never resolve here.
+	 *
+	 * @return string '' if not configured.
+	 */
+	function nahnu_video_library_id() {
+		return class_exists( 'Nahnu_Video_Integration' ) ? Nahnu_Video_Integration::library_id() : '';
+	}
+}
+
+if ( ! function_exists( 'nahnu_video_import' ) ) {
+	/**
+	 * Import one video by GUID right now: fetch it from Bunny and create
+	 * (or update) its Nahnu Video post. While Bunny is still encoding it,
+	 * Nahnu Video checks back automatically until the thumbnail and
+	 * duration are final.
+	 *
+	 * Example (right after uploading a file to Bunny Stream):
+	 *
+	 *     $post_id = nahnu_video_import( $guid, array(
+	 *         'library_id'    => $library_id,
+	 *         'source'        => 'my-plugin',
+	 *         'attachment_id' => $attachment_id,
+	 *     ) );
+	 *
+	 * @param string $guid Bunny video GUID.
+	 * @param array  $args {
+	 *     Optional.
+	 *
+	 *     @type string $library_id    Library you uploaded to. Refused if it isn't Nahnu Video's library.
+	 *     @type string $source        Your plugin's slug. Saved on the post.
+	 *     @type int    $attachment_id Media Library attachment the video came from. Saved on the post.
+	 * }
+	 * @return int|WP_Error Nahnu Video post ID.
+	 */
+	function nahnu_video_import( $guid, array $args = array() ) {
+		if ( ! class_exists( 'Nahnu_Video_Integration' ) ) {
+			return new WP_Error( 'nahnu_video_inactive', 'Nahnu Video For Bunny Stream (Bunny.net) is not active.' );
+		}
+		return Nahnu_Video_Integration::import( $guid, $args );
+	}
+}
+
+if ( ! function_exists( 'nahnu_video_refresh' ) ) {
+	/**
+	 * Re-pull one already-imported video's data from Bunny (title,
+	 * duration, thumbnail, encoding status, views).
+	 *
+	 * @param string $guid
+	 * @param array  $args Same as nahnu_video_import(), plus 'import_if_missing' (bool, default false).
+	 * @return int|WP_Error Nahnu Video post ID. WP_Error 'nahnu_video_not_imported' if there's no post yet.
+	 */
+	function nahnu_video_refresh( $guid, array $args = array() ) {
+		if ( ! class_exists( 'Nahnu_Video_Integration' ) ) {
+			return new WP_Error( 'nahnu_video_inactive', 'Nahnu Video For Bunny Stream (Bunny.net) is not active.' );
+		}
+		return Nahnu_Video_Integration::refresh( $guid, $args );
+	}
+}
+
+if ( ! function_exists( 'nahnu_video_remove' ) ) {
+	/**
+	 * Move one video's post to the Trash after its video was deleted from
+	 * Bunny. Never deletes anything in Bunny.
+	 *
+	 * @param string $guid
+	 * @param array  $args Optional. 'library_id' safety check, same as nahnu_video_import().
+	 * @return bool|WP_Error True if trashed, false if there was no post for that GUID.
+	 */
+	function nahnu_video_remove( $guid, array $args = array() ) {
+		if ( ! class_exists( 'Nahnu_Video_Integration' ) ) {
+			return new WP_Error( 'nahnu_video_inactive', 'Nahnu Video For Bunny Stream (Bunny.net) is not active.' );
+		}
+		return Nahnu_Video_Integration::remove( $guid, $args );
+	}
+}
+
+if ( ! function_exists( 'nahnu_video_get_post_id' ) ) {
+	/**
+	 * The Nahnu Video post ID for a Bunny GUID, without importing anything.
+	 *
+	 * @param string $guid
+	 * @return int 0 if the video hasn't been imported (or is in the Trash).
+	 */
+	function nahnu_video_get_post_id( $guid ) {
+		return class_exists( 'Nahnu_Video_Integration' ) ? Nahnu_Video_Integration::get_post_id( $guid ) : 0;
+	}
+}
+
+if ( ! function_exists( 'nahnu_video_get_guid' ) ) {
+	/**
+	 * The Bunny GUID stored on a Nahnu Video post.
+	 *
+	 * @param int $post_id
+	 * @return string '' if it isn't a Nahnu Video post.
+	 */
+	function nahnu_video_get_guid( $post_id ) {
+		return class_exists( 'Nahnu_Video_Integration' ) ? Nahnu_Video_Integration::get_guid( $post_id ) : '';
+	}
+}
+
+if ( ! function_exists( 'nahnu_video_get_post_id_by_attachment' ) ) {
+	/**
+	 * The Nahnu Video post linked to a Media Library attachment (linked by
+	 * passing 'attachment_id' to nahnu_video_import()).
+	 *
+	 * @param int $attachment_id
+	 * @return int 0 if none.
+	 */
+	function nahnu_video_get_post_id_by_attachment( $attachment_id ) {
+		return class_exists( 'Nahnu_Video_Integration' ) ? Nahnu_Video_Integration::get_post_id_by_attachment( $attachment_id ) : 0;
+	}
+}
+
+if ( ! function_exists( 'nahnu_video_webhook_url' ) ) {
+	/**
+	 * The URL to paste into Bunny's Webhook URL field (Stream > your
+	 * library > API) so Nahnu Video hears about uploads, finished
+	 * encodes and changes within seconds. It contains a secret key, so
+	 * only show it to administrators.
+	 *
+	 * @return string
+	 */
+	function nahnu_video_webhook_url() {
+		return class_exists( 'Nahnu_Video_Integration' ) ? Nahnu_Video_Integration::webhook_url() : '';
 	}
 }

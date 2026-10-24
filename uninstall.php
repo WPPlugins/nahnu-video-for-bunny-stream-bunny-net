@@ -16,6 +16,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 require_once __DIR__ . '/includes/class-nahnu-video-post-type.php';
 require_once __DIR__ . '/includes/class-nahnu-video-sync.php';
 require_once __DIR__ . '/includes/class-nahnu-video-stats.php';
+require_once __DIR__ . '/includes/class-nahnu-video-integration.php';
 
 // Always safe to do regardless of the opt-in setting below: clear the
 // cron events so nothing keeps firing for a plugin that no longer
@@ -28,6 +29,13 @@ $stats_timestamp = wp_next_scheduled( Nahnu_Video_Stats::CRON_HOOK );
 if ( $stats_timestamp ) {
 	wp_unschedule_event( $stats_timestamp, Nahnu_Video_Stats::CRON_HOOK );
 }
+Nahnu_Video_Integration::clear_retries();
+
+// The webhook secret is a plugin internal, not site content, so it's
+// always removed. A reinstall just gets a new webhook URL. (Import locks
+// delete themselves within a second of being created, so there's nothing
+// to clean up for those.)
+delete_option( Nahnu_Video_Integration::WEBHOOK_SECRET_OPTION );
 
 $settings = get_option( 'nahnu_video_settings', array() );
 $should_delete_data = ! empty( $settings['delete_data_on_uninstall'] );

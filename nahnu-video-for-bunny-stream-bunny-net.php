@@ -3,7 +3,7 @@
  * Plugin Name:       Nahnu Video For Bunny Stream (Bunny.net)
  * Plugin URI:        https://www.nahnuplugins.com/wordpress-plugins/
  * Description:       Add, organize, and embed Bunny Stream videos in WordPress with shortcodes and a block editor picker. A free Nahnu Plugins add-on for WP SuperDocs.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Ja1me4
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Core plugin constants. Every path/URL other files need flows from these,
  * so bumping the version or moving the plugin later only touches this block.
  */
-define( 'NAHNU_VIDEO_VERSION', '1.0.0' );
+define( 'NAHNU_VIDEO_VERSION', '1.0.1' );
 define( 'NAHNU_VIDEO_FILE', __FILE__ );
 define( 'NAHNU_VIDEO_PATH', plugin_dir_path( __FILE__ ) );
 define( 'NAHNU_VIDEO_URL', plugin_dir_url( __FILE__ ) );
@@ -107,6 +107,20 @@ function nahnu_video_init() {
 
 	// "About" admin screen, who makes this plugin.
 	Nahnu_Video_Admin_About::init();
+
+	// Integration API for other plugins: single-video import/refresh/
+	// remove by GUID, encoding retries, and the Bunny webhook endpoint.
+	Nahnu_Video_Integration::init();
+
+	/**
+	 * Fires once Nahnu Video has fully loaded and every public function
+	 * and integration hook is ready to use. Other plugins can hook here
+	 * (or check function_exists( 'nahnu_video_api_version' )) instead of
+	 * testing for each function separately.
+	 *
+	 * @param string $api_version Integration API version, e.g. "1.0".
+	 */
+	do_action( 'nahnu_video_loaded', Nahnu_Video_Integration::API_VERSION );
 }
 add_action( 'plugins_loaded', 'nahnu_video_init' );
 
@@ -143,6 +157,8 @@ function nahnu_video_deactivate() {
 	if ( $stats_timestamp ) {
 		wp_unschedule_event( $stats_timestamp, Nahnu_Video_Stats::CRON_HOOK );
 	}
+
+	Nahnu_Video_Integration::clear_retries();
 
 	flush_rewrite_rules();
 }

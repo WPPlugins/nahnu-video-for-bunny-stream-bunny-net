@@ -26,6 +26,7 @@ class Nahnu_Video_Admin_Settings {
 		add_action( 'admin_init', array( __CLASS__, 'register_setting' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
 		add_action( 'wp_ajax_nahnu_video_test_connection', array( __CLASS__, 'ajax_test_connection' ) );
+		add_action( 'admin_post_nahnu_video_regenerate_webhook', array( __CLASS__, 'handle_regenerate_webhook' ) );
 	}
 
 	/**
@@ -272,6 +273,7 @@ class Nahnu_Video_Admin_Settings {
 					<a href="#section-grid"><?php esc_html_e( 'Default Grid Layout', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-sync"><?php esc_html_e( 'Library Sync', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-stats"><?php esc_html_e( 'Statistics', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
+					<a href="#section-webhook"><?php esc_html_e( 'Bunny Webhook', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-advanced"><?php esc_html_e( 'Advanced', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 				</nav>
 
@@ -581,7 +583,7 @@ class Nahnu_Video_Admin_Settings {
 							<button type="button" id="nahnu-sync-now" class="button button-primary"><?php esc_html_e( 'Sync Now', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></button>
 							<span id="nahnu-sync-result" class="nahnu-inline-result"></span>
 							<p class="description">
-								<?php esc_html_e( 'Sync pulls in new videos, but it also refreshes everything about videos you\'ve already synced: title, duration, view count, and the cover photo/thumbnail. Click it again any time you change something for a video directly in Bunny\'s dashboard (a new title, a different cover photo, a new upload replacing an old one) so WordPress reflects it. WordPress never overwrites anything you\'ve set yourself here, like categories, tags, or an already-published/draft status.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
+								<?php esc_html_e( 'Sync pulls in new videos, but it also refreshes everything about videos you\'ve already synced: title, duration, view count, and the cover photo/thumbnail. Click it again any time you change something for a video directly in Bunny\'s dashboard (a new title, a different cover photo, a new upload replacing an old one) so WordPress reflects it. WordPress never overwrites anything you\'ve set yourself here, like categories, tags, or an already-published/draft status. Videos you deleted in Bunny are moved to the Trash here (never deleted outright), so you can restore one if it was a mistake.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
 							</p>
 						</div>
 					</div>
@@ -602,6 +604,46 @@ class Nahnu_Video_Admin_Settings {
 						<button type="button" id="nahnu-refresh-all-stats" class="button"><?php esc_html_e( 'Refresh All Stats Now', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></button>
 						<span id="nahnu-stats-result" class="nahnu-inline-result"></span>
 						<p class="description"><?php esc_html_e( 'On a large library this can take a little while, since it\'s one Bunny API call per video, run sequentially.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+					</div>
+				</div>
+			</div>
+
+			<!-- Bunny webhook, outside the main form: nothing here is a saved
+			     setting, and the only action (new key) has its own form. -->
+			<div class="nahnu-card" id="section-webhook">
+				<h2><?php esc_html_e( 'Bunny Webhook (optional)', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h2>
+				<p class="nahnu-card-desc"><?php esc_html_e( 'Paste this URL into Bunny under Stream → your library → API → Webhook URL. Bunny then tells WordPress the moment a video is uploaded, finishes encoding, or changes, so new videos and their thumbnails show up here within seconds instead of at the next sync.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+
+				<?php
+				$webhook_flag = 'nahnu_video_webhook_regenerated_' . get_current_user_id();
+				$webhook_regenerated = (bool) get_transient( $webhook_flag );
+				if ( $webhook_regenerated ) {
+					delete_transient( $webhook_flag );
+				}
+				?>
+				<?php if ( $webhook_regenerated ) : ?>
+					<div class="notice notice-success inline"><p><?php esc_html_e( 'New webhook URL created. Update it in Bunny, the old one no longer works.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p></div>
+				<?php endif; ?>
+
+				<div class="nahnu-row">
+					<label for="nahnu-webhook-url"><?php esc_html_e( 'Webhook URL', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></label>
+					<div class="nahnu-field">
+						<input type="text" id="nahnu-webhook-url" class="large-text code" readonly value="<?php echo esc_attr( Nahnu_Video_Integration::webhook_url() ); ?>">
+						<button type="button" class="button" id="nahnu-copy-webhook"><?php esc_html_e( 'Copy', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></button>
+						<span id="nahnu-webhook-copy-result" class="nahnu-inline-result"></span>
+						<p class="description"><?php esc_html_e( 'The URL contains a secret key, so treat it like a password. Not required: without it, scheduled sync and the automatic "still encoding" checks still pick everything up, just less quickly.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+					</div>
+				</div>
+
+				<div class="nahnu-row">
+					<label></label>
+					<div class="nahnu-field">
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+							<input type="hidden" name="action" value="nahnu_video_regenerate_webhook">
+							<?php wp_nonce_field( 'nahnu_video_regenerate_webhook' ); ?>
+							<?php submit_button( __( 'Create New Webhook URL', 'nahnu-video-for-bunny-stream-bunny-net' ), 'secondary', 'submit', false ); ?>
+						</form>
+						<p class="description"><?php esc_html_e( 'Only needed if the URL was shared somewhere it shouldn\'t be. The current URL stops working immediately.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
 					</div>
 				</div>
 			</div>
@@ -648,5 +690,24 @@ class Nahnu_Video_Admin_Settings {
 			</div><!-- .nahnu-settings-shell -->
 		</div>
 		<?php
+	}
+
+	/**
+	 * Creates a new webhook secret (so any old webhook URL stops working)
+	 * and goes back to the Settings page.
+	 */
+	public static function handle_regenerate_webhook() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'nahnu-video-for-bunny-stream-bunny-net' ), 403 );
+		}
+		check_admin_referer( 'nahnu_video_regenerate_webhook' );
+
+		Nahnu_Video_Integration::regenerate_webhook_secret();
+
+		// One-time "done" notice for this admin, shown on the next page load.
+		set_transient( 'nahnu_video_webhook_regenerated_' . get_current_user_id(), 1, MINUTE_IN_SECONDS );
+
+		wp_safe_redirect( admin_url( 'edit.php?post_type=' . Nahnu_Video_Post_Type::POST_TYPE . '&page=' . self::PAGE_SLUG ) . '#section-webhook' );
+		exit;
 	}
 }

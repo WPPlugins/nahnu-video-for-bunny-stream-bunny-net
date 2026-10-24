@@ -13,6 +13,7 @@
 		initTestConnection();
 		initSyncNow();
 		initRefreshAllStats();
+		initCopyWebhook();
 	} );
 
 	/**
@@ -173,7 +174,7 @@
 						var d = json.data;
 						setResult(
 							result,
-							NahnuVideoAdmin.i18n.syncDone + ': ' + d.created + ' new, ' + d.updated + ' updated (' + d.total + ' total)',
+							NahnuVideoAdmin.i18n.syncDone + ': ' + d.created + ' new, ' + d.updated + ' updated (' + d.total + ' total)' + ( d.removed ? ', ' + d.removed + ' moved to Trash (deleted in Bunny)' : '' ),
 							'success'
 						);
 						if ( lastEl ) {
@@ -237,6 +238,40 @@
 					button.disabled = false;
 					setResult( result, 'Refresh failed', 'error' );
 				} );
+		} );
+	}
+
+	/**
+	 * Copy button next to the Bunny webhook URL.
+	 */
+	function initCopyWebhook() {
+		var copyWebhook = document.getElementById( 'nahnu-copy-webhook' );
+		if ( ! copyWebhook ) {
+			return;
+		}
+		copyWebhook.addEventListener( 'click', function () {
+			var field  = document.getElementById( 'nahnu-webhook-url' );
+			var result = document.getElementById( 'nahnu-webhook-copy-result' );
+			if ( ! field ) {
+				return;
+			}
+			var done = function () {
+				if ( result ) {
+					result.textContent = 'Copied';
+					result.className = 'nahnu-inline-result is-success';
+				}
+			};
+			if ( navigator.clipboard && navigator.clipboard.writeText ) {
+				navigator.clipboard.writeText( field.value ).then( done ).catch( function () {
+					field.select();
+					document.execCommand( 'copy' );
+					done();
+				} );
+			} else {
+				field.select();
+				document.execCommand( 'copy' );
+				done();
+			}
 		} );
 	}
 } )();
