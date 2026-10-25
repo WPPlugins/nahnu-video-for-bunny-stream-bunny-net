@@ -26,6 +26,7 @@ class Nahnu_Video_Blocks {
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'register_assets_and_blocks' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'register_picker_endpoint' ) );
+		add_action( 'enqueue_block_assets', array( __CLASS__, 'enqueue_editor_canvas_assets' ) );
 	}
 
 	/**
@@ -47,15 +48,27 @@ class Nahnu_Video_Blocks {
 				'wp-api-fetch',
 				'wp-server-side-render',
 			),
-			NAHNU_VIDEO_VERSION,
+			nahnu_video_asset_version( 'assets/js/blocks/editor.js' ),
 			true
+		);
+
+		// Read by the editor's preview diagnostics notice, so a report
+		// from a site always says which build produced it.
+		wp_localize_script(
+			'nahnu-video-blocks-editor',
+			'NahnuVideoEditor',
+			array(
+				'version'     => NAHNU_VIDEO_VERSION,
+				// Settings → Block Editor → Preview diagnostics (off by default).
+				'diagnostics' => (bool) Nahnu_Video_Settings::get( 'editor_diagnostics', false ),
+			)
 		);
 
 		wp_register_style(
 			'nahnu-video-blocks-editor-style',
 			NAHNU_VIDEO_URL . 'assets/css/blocks-editor.css',
 			array(),
-			NAHNU_VIDEO_VERSION
+			nahnu_video_asset_version( 'assets/css/blocks-editor.css' )
 		);
 
 		// Registered (not enqueued) here so block.json's "style" field,
@@ -73,7 +86,7 @@ class Nahnu_Video_Blocks {
 			'nahnu-video-frontend',
 			NAHNU_VIDEO_URL . 'assets/css/frontend.css',
 			array(),
-			NAHNU_VIDEO_VERSION
+			nahnu_video_asset_version( 'assets/css/frontend.css' )
 		);
 
 		register_block_type(
@@ -90,6 +103,26 @@ class Nahnu_Video_Blocks {
 			NAHNU_VIDEO_PATH . 'blocks/video-playlist',
 			array( 'render_callback' => array( __CLASS__, 'render_playlist_block' ) )
 		);
+	}
+
+	/**
+	 * Makes the Nahnu Player playable inside the block editor's preview.
+	 *
+	 * The preview's HTML arrives over the REST API, so nothing it
+	 * enqueues at render time ever reaches the editor. enqueue_block_assets
+	 * is the hook WordPress uses to load files into the editor canvas
+	 * (including the iframed editor), so the player's scripts and styles
+	 * are loaded there up front, and local-player.js starts each player
+	 * as its preview appears. Only in the admin (on the front end the
+	 * player loads on demand, only on pages that use it), and not when
+	 * Settings → Block Editor switches the preview to Bunny's player.
+	 */
+	public static function enqueue_editor_canvas_assets() {
+		if ( ! is_admin() || Nahnu_Video_Settings::get( 'editor_bunny_player', false ) ) {
+			return;
+		}
+		Nahnu_Video_Render::enqueue_local_player_assets();
+		Nahnu_Video_Render::enqueue_playlist_script();
 	}
 
 	/**
@@ -112,6 +145,7 @@ class Nahnu_Video_Blocks {
 			'autoplay'       => Nahnu_Video_Shortcodes::parse_optional_bool( $attributes['autoplay'] ?? '' ),
 			'preload'        => Nahnu_Video_Shortcodes::parse_optional_bool( $attributes['preload'] ?? '' ),
 			'class'          => sanitize_html_class( $attributes['className'] ?? '' ),
+			'player'         => sanitize_key( $attributes['player'] ?? '' ),
 		);
 
 		return Nahnu_Video_Render::render_video( $render_args );
@@ -133,6 +167,7 @@ class Nahnu_Video_Blocks {
 			'orderby'        => $attributes['orderby'] ?? 'date',
 			'order'          => $attributes['order'] ?? 'DESC',
 			'class'          => sanitize_html_class( $attributes['className'] ?? '' ),
+			'player'         => sanitize_key( $attributes['player'] ?? '' ),
 		);
 
 		return Nahnu_Video_Render::render_grid( $render_args );
@@ -154,6 +189,7 @@ class Nahnu_Video_Blocks {
 			'orderby'        => $attributes['orderby'] ?? 'date',
 			'order'          => $attributes['order'] ?? 'DESC',
 			'class'          => sanitize_html_class( $attributes['className'] ?? '' ),
+			'player'         => sanitize_key( $attributes['player'] ?? '' ),
 		);
 
 		return Nahnu_Video_Render::render_playlist( $render_args );
@@ -178,8 +214,9 @@ class Nahnu_Video_Blocks {
 					return current_user_can( 'edit_posts' );
 				},
 				'args'                => array(
-					'search' => array( 'type' => 'string', 'default' => '' ),
-					'page'   => array( 'type' => 'integer', 'default' => 1 ),
+					'search'  => array( 'type' => 'string', 'default' => '' ),
+					'page'    => array( 'type' => 'integer', 'default' => 1 ),
+					'include' => array( 'type' => 'string', 'default' => '' ), // Comma-separated post IDs: fetch exactly these (used to hydrate an already-saved block).
 				),
 			)
 		);
@@ -200,23 +237,39 @@ class Nahnu_Video_Blocks {
 		// unpublished ones here too.
 		$post_status = current_user_can( 'edit_others_posts' ) ? 'any' : 'publish';
 
-		$query = new WP_Query(
-			array(
-				'post_type'      => Nahnu_Video_Post_Type::POST_TYPE,
-				'post_status'    => $post_status,
-				's'              => $request->get_param( 'search' ),
-				'paged'          => max( 1, (int) $request->get_param( 'page' ) ),
-				'posts_per_page' => 24,
-				'no_found_rows'  => true,
-			)
+		$query_args = array(
+			'post_type'      => Nahnu_Video_Post_Type::POST_TYPE,
+			'post_status'    => $post_status,
+			'posts_per_page' => 24,
+			'no_found_rows'  => true,
 		);
 
+		$include = array_filter( array_map( 'absint', explode( ',', (string) $request->get_param( 'include' ) ) ) );
+		if ( ! empty( $include ) ) {
+			$query_args['post__in']       = $include;
+			$query_args['orderby']        = 'post__in';
+			$query_args['posts_per_page'] = count( $include );
+		} else {
+			$query_args['s']     = $request->get_param( 'search' );
+			$query_args['paged'] = max( 1, (int) $request->get_param( 'page' ) );
+		}
+
+		$query = new WP_Query( $query_args );
+
+		$api     = new Nahnu_Video_Bunny_API();
 		$results = array();
 		foreach ( $query->posts as $post ) {
+			// Signed at request time (when a Token Authentication key is
+			// set), never read from stored meta: a stored signed URL
+			// would carry an expiry, see Nahnu_Video_Sync::upsert_video().
+			$guid      = get_post_meta( $post->ID, Nahnu_Video_Sync::META_GUID, true );
+			$thumb_fn  = get_post_meta( $post->ID, Nahnu_Video_Sync::META_THUMBNAIL_FILENAME, true );
+			$thumbnail = $guid ? $api->get_cdn_urls( $guid, $thumb_fn ?: 'thumbnail.jpg' )['thumbnail'] : '';
+
 			$results[] = array(
 				'id'        => $post->ID,
 				'title'     => get_the_title( $post ),
-				'thumbnail' => get_post_meta( $post->ID, Nahnu_Video_Sync::META_THUMB_URL, true ),
+				'thumbnail' => $thumbnail,
 				'duration'  => (int) get_post_meta( $post->ID, Nahnu_Video_Sync::META_DURATION, true ),
 				'status'    => $post->post_status,
 			);

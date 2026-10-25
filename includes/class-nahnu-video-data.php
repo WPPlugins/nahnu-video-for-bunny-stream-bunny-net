@@ -121,10 +121,42 @@ class Nahnu_Video_Data {
 			'preview_hq_webm' => $urls['preview_hq_webm'],
 			'preview_hq_mp4'  => $urls['preview_hq_mp4'],
 			'hls'        => $urls['hls'],
+			'captions'   => $post_id ? self::caption_tracks( $post_id, $urls['captions_base'], $api ) : array(),
 			'iframe'     => $urls['iframe'],
 			'categories' => $categories,
 			'tags'       => $tags,
 		);
+	}
+
+	/**
+	 * Caption tracks for the Nahnu Player: the languages Bunny reported
+	 * at sync time, each with its .vtt URL (signed when a Token
+	 * Authentication key is set, since each caption file is a single
+	 * direct file URL).
+	 *
+	 * @param int                  $post_id
+	 * @param string               $captions_base URL of the video's captions folder.
+	 * @param Nahnu_Video_Bunny_API $api
+	 * @return array<int,array{srclang:string,label:string,src:string}>
+	 */
+	private static function caption_tracks( $post_id, $captions_base, $api ) {
+		$stored = json_decode( (string) get_post_meta( $post_id, Nahnu_Video_Sync::META_CAPTIONS, true ), true );
+		if ( empty( $stored ) || ! is_array( $stored ) || empty( $captions_base ) ) {
+			return array();
+		}
+		$tracks = array();
+		foreach ( $stored as $caption ) {
+			if ( empty( $caption['srclang'] ) ) {
+				continue;
+			}
+			$src = $captions_base . rawurlencode( $caption['srclang'] ) . '.vtt';
+			$tracks[] = array(
+				'srclang' => $caption['srclang'],
+				'label'   => isset( $caption['label'] ) ? $caption['label'] : strtoupper( $caption['srclang'] ),
+				'src'     => $api->sign_url( $src ),
+			);
+		}
+		return $tracks;
 	}
 
 	/**

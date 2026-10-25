@@ -449,3 +449,20 @@ if ( ! function_exists( 'nahnu_video_webhook_url' ) ) {
 		return class_exists( 'Nahnu_Video_Integration' ) ? Nahnu_Video_Integration::webhook_url() : '';
 	}
 }
+
+if ( ! function_exists( 'nahnu_video_asset_version' ) ) {
+	/**
+	 * Cache-busting version for one of this plugin's own asset files: the
+	 * plugin version plus the file's last-modified time. A plain plugin
+	 * version (?ver=1.0.2) makes browsers keep serving an old copy of a
+	 * CSS/JS file that changed without a version bump; this changes the
+	 * URL whenever the file itself changes.
+	 *
+	 * @param string $relative_path Path inside the plugin folder, e.g. "assets/css/admin.css".
+	 * @return string
+	 */
+	function nahnu_video_asset_version( $relative_path ) {
+		$file = NAHNU_VIDEO_PATH . ltrim( $relative_path, '/' );
+		return file_exists( $file ) ? NAHNU_VIDEO_VERSION . '.' . filemtime( $file ) : NAHNU_VIDEO_VERSION;
+	}
+}

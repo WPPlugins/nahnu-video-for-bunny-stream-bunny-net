@@ -14,6 +14,7 @@
 	var el = wp.element.createElement;
 	var useState = wp.element.useState;
 	var useEffect = wp.element.useEffect;
+	var useRef = wp.element.useRef;
 	var Fragment = wp.element.Fragment;
 	var registerBlockType = wp.blocks.registerBlockType;
 	var InspectorControls = wp.blockEditor.InspectorControls;
@@ -50,6 +51,125 @@
 		}, [] );
 
 		return tick;
+	}
+
+	/**
+	 * Wraps a <ServerSideRender> preview and checks the thumbnail images
+	 * inside it. On the front end a broken thumbnail is just a dark box;
+	 * in the editor that looks identical to "still loading", which made
+	 * the cause impossible to see. A few seconds after each render this
+	 * inspects every <img> in the preview and, if any isn't showing,
+	 * lists each one with its real state:
+	 *
+	 *   - "failed":        the browser asked for it and got an error
+	 *                      (check its status in the Network tab:
+	 *                      403 = Pull Zone refused it, 404 = not in Bunny)
+	 *   - "not requested": the browser never fetched it at all
+	 *   - "loaded, hidden": it loaded fine but has no visible size
+	 *
+	 * @param {Object} props { block, attributes, refreshTick }
+	 */
+	function PreviewWithDiagnostics( props ) {
+		var wrapperRef = useRef( null );
+		var reportState = useState( null );
+		var report = reportState[ 0 ];
+		var setReport = reportState[ 1 ];
+
+		function inspect( node ) {
+			var imgs = Array.prototype.slice.call( node.querySelectorAll( 'img' ) );
+			var rows = imgs.map( function ( img ) {
+				var rect = img.getBoundingClientRect();
+				var view = img.ownerDocument.defaultView;
+				var cs = view ? view.getComputedStyle( img ) : {};
+				var state;
+				if ( img.complete && img.naturalWidth > 0 ) {
+					state = ( rect.width > 2 && rect.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat( cs.opacity ) > 0 ) ? 'ok' : 'loaded, hidden';
+				} else if ( img.complete ) {
+					state = 'failed';
+				} else {
+					state = 'not requested';
+				}
+				return {
+					src: img.currentSrc || img.src,
+					state: state,
+					size: Math.round( rect.width ) + 'x' + Math.round( rect.height ),
+					lazy: img.getAttribute( 'loading' ) || 'eager',
+					natural: img.naturalWidth + 'x' + img.naturalHeight,
+				};
+			} );
+			var problems = rows.filter( function ( r ) { return 'ok' !== r.state; } );
+			setReport( problems.length ? { rows: rows, problems: problems.length } : null );
+		}
+
+		useEffect(
+			function () {
+				var node = wrapperRef.current;
+				setReport( null );
+				// Settings → Block Editor → Preview diagnostics (off by default).
+				if ( ! node || ! ( window.NahnuVideoEditor && window.NahnuVideoEditor.diagnostics ) ) {
+					return;
+				}
+				// ServerSideRender fetches asynchronously; give it (and the
+				// images) time to settle before judging, then re-check once
+				// more in case something was slow.
+				var t1 = setTimeout( function () { inspect( node ); }, 4000 );
+				var t2 = setTimeout( function () { inspect( node ); }, 9000 );
+				return function () {
+					clearTimeout( t1 );
+					clearTimeout( t2 );
+				};
+			},
+			[ props.block, props.refreshTick, JSON.stringify( props.attributes ) ]
+		);
+
+		var version = ( window.NahnuVideoEditor && window.NahnuVideoEditor.version ) || '?';
+
+		return el(
+			'div',
+			{ ref: wrapperRef, className: 'nahnu-preview-wrap' },
+			report
+				? el(
+					C.Notice,
+					{ status: 'warning', isDismissible: false, className: 'nahnu-preview-notice' },
+					el( 'strong', {}, __( 'Some thumbnails are not showing in this preview.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+					' ',
+					__( 'This only affects the editor preview, not the published page. States: "failed" = the browser asked and got an error (look the URL up in the Network tab: 403 = Pull Zone refused it, 404 = not in Bunny); "not requested" = the browser never fetched it; "loaded, hidden" = it loaded but has no visible size.', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					el(
+						'ul',
+						{ className: 'nahnu-preview-notice-list' },
+						report.rows.map( function ( r, i ) {
+							return el(
+								'li',
+								{ key: i },
+								el( 'strong', {}, r.state ),
+								' (' + r.size + ', loading=' + r.lazy + ', natural=' + r.natural + ') ',
+								el( 'code', {}, r.src )
+							);
+						} )
+					),
+					el( 'p', { className: 'nahnu-preview-notice-meta' }, 'Nahnu Video ' + version )
+				)
+				: null,
+			el( ServerSideRender, { key: 'preview-' + props.refreshTick, block: props.block, attributes: props.attributes } )
+		);
+	}
+
+	/**
+	 * The "Player" dropdown shared by all three blocks: site default,
+	 * Bunny's iframe, or the Nahnu Player.
+	 */
+	function playerControl( attributes, setAttributes ) {
+		return el( C.SelectControl, {
+			label: __( 'Player', 'nahnu-video-for-bunny-stream-bunny-net' ),
+			value: attributes.player || '',
+			options: [
+				{ label: __( 'Use site default', 'nahnu-video-for-bunny-stream-bunny-net' ), value: '' },
+				{ label: __( 'Bunny player (iframe)', 'nahnu-video-for-bunny-stream-bunny-net' ), value: 'bunny' },
+				{ label: __( 'Nahnu Player (on-page, brand colors)', 'nahnu-video-for-bunny-stream-bunny-net' ), value: 'nahnu' },
+			],
+			help: __( 'Applies to the published page. The editor preview always uses the Nahnu Player: it\'s there to show the layout, not to play videos (Settings → Block Editor).', 'nahnu-video-for-bunny-stream-bunny-net' ),
+			onChange: function ( v ) { setAttributes( { player: v } ); },
+		} );
 	}
 
 	/* =========================================================
@@ -136,6 +256,7 @@
 				el(
 					C.PanelBody,
 					{ title: __( 'Playback', 'nahnu-video-for-bunny-stream-bunny-net' ), initialOpen: false },
+					playerControl( attributes, setAttributes ),
 					el( C.SelectControl, {
 						label: __( 'Autoplay', 'nahnu-video-for-bunny-stream-bunny-net' ),
 						value: attributes.autoplay,
@@ -171,7 +292,7 @@
 					el( C.Button, { variant: 'primary', onClick: function () { setPickerOpen( true ); } }, __( 'Choose Video', 'nahnu-video-for-bunny-stream-bunny-net' ) )
 				);
 			} else {
-				body = el( ServerSideRender, { key: 'preview-' + refreshTick, block: 'nahnu/video', attributes: attributes } );
+				body = el( PreviewWithDiagnostics, { block: 'nahnu/video', attributes: attributes, refreshTick: refreshTick } );
 			}
 
 			return el(
@@ -359,13 +480,15 @@
 					if ( pickedMeta.length === ids.length && ids.every( function ( id ) { return pickedMeta.some( function ( m ) { return String( m.id ) === id; } ); } ) ) {
 						return; // Already hydrated for this exact set.
 					}
-					apiFetch( { path: '/wp/v2/nahnu_video?include=' + ids.join( ',' ) + '&per_page=100' } )
+					// The plugin's own picker endpoint (not core's /wp/v2/nahnu_video)
+					// so thumbnails come back signed for token-protected Pull Zones.
+					apiFetch( { path: '/nahnu-video/v1/picker?include=' + ids.join( ',' ) } )
 						.then( function ( posts ) {
 							var meta = posts.map( function ( p ) {
 								return {
 									id: p.id,
-									title: ( p.title && p.title.rendered ) || '(untitled)',
-									thumbnail: p.meta ? p.meta._nahnu_video_thumbnail_url : '',
+									title: p.title || '(untitled)',
+									thumbnail: p.thumbnail || '',
 								};
 							} );
 							// Preserve the order stored in videoIds, not whatever order the REST API returned.
@@ -519,6 +642,11 @@
 					columnPicker( __( 'Desktop', 'nahnu-video-for-bunny-stream-bunny-net' ), 'columns' ),
 					columnPicker( __( 'Tablet', 'nahnu-video-for-bunny-stream-bunny-net' ), 'columnsTablet' ),
 					columnPicker( __( 'Mobile', 'nahnu-video-for-bunny-stream-bunny-net' ), 'columnsMobile' )
+				),
+				el(
+					C.PanelBody,
+					{ title: __( 'Playback', 'nahnu-video-for-bunny-stream-bunny-net' ), initialOpen: false },
+					playerControl( attributes, setAttributes )
 				)
 			);
 
@@ -531,7 +659,7 @@
 				Fragment,
 				{},
 				inspector,
-				el( 'div', blockProps, el( ServerSideRender, { key: 'preview-' + refreshTick, block: blockName, attributes: previewAttributes } ) ),
+				el( 'div', blockProps, el( PreviewWithDiagnostics, { block: blockName, attributes: previewAttributes, refreshTick: refreshTick } ) ),
 				isPickerOpen
 					? el( VideoPickerModal, {
 						multiple: true,

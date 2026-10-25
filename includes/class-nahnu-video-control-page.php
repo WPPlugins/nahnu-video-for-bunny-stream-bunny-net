@@ -86,14 +86,14 @@ class Nahnu_Video_Control_Page {
 			'nahnu-video-control',
 			NAHNU_VIDEO_URL . 'assets/css/video-control.css',
 			array(),
-			NAHNU_VIDEO_VERSION
+			nahnu_video_asset_version( 'assets/css/video-control.css' )
 		);
 
 		wp_enqueue_script(
 			'nahnu-video-control',
 			NAHNU_VIDEO_URL . 'assets/js/video-control.js',
 			array(),
-			NAHNU_VIDEO_VERSION,
+			nahnu_video_asset_version( 'assets/js/video-control.js' ),
 			true
 		);
 

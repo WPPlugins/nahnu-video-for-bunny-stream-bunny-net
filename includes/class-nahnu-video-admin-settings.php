@@ -99,17 +99,27 @@ class Nahnu_Video_Admin_Settings {
 			$clean['api_key'] = Nahnu_Video_Settings::get( 'api_key', '' );
 		}
 
+		// Branding colors: a valid hex, or '' meaning "use the player's default".
+		foreach ( array( 'player_key_color', 'captions_font_color', 'captions_background' ) as $color_key ) {
+			$clean[ $color_key ] = self::sanitize_hex_color( $input[ $color_key ] ?? '', '' );
+		}
+		$clean['player_control_color'] = self::sanitize_hex_color( $input['player_control_color'] ?? '', '#ffffff' );
+		$clean['player_mode']          = ( 'bunny' === ( $input['player_mode'] ?? '' ) ) ? 'bunny' : 'nahnu';
+
 		$clean['autoplay']          = ! empty( $input['autoplay'] );
 		$clean['loop']              = ! empty( $input['loop'] );
 		$clean['muted']             = ! empty( $input['muted'] );
 		$clean['preload']           = ! empty( $input['preload'] );
 		$clean['responsive']        = ! empty( $input['responsive'] );
 		$clean['chromecast']        = ! empty( $input['chromecast'] );
+		$clean['nahnu_cast']        = ! empty( $input['nahnu_cast'] );
 		$clean['disable_airplay']   = ! empty( $input['disable_airplay'] );
 		$clean['show_speed']        = ! empty( $input['show_speed'] );
 		$clean['remember_position'] = ! empty( $input['remember_position'] );
 		$clean['compact_controls']  = ! empty( $input['compact_controls'] );
 		$clean['hover_preview']     = ! empty( $input['hover_preview'] );
+		$clean['editor_diagnostics'] = ! empty( $input['editor_diagnostics'] );
+		$clean['editor_bunny_player'] = ! empty( $input['editor_bunny_player'] );
 
 		$clean['label_bg_color']   = self::sanitize_hex_color( $input['label_bg_color'] ?? '', '#4a7c3f' );
 		$clean['label_text_color'] = self::sanitize_hex_color( $input['label_text_color'] ?? '', '#ffffff' );
@@ -175,14 +185,14 @@ class Nahnu_Video_Admin_Settings {
 			'nahnu-video-admin',
 			NAHNU_VIDEO_URL . 'assets/css/admin.css',
 			array(),
-			NAHNU_VIDEO_VERSION
+			nahnu_video_asset_version( 'assets/css/admin.css' )
 		);
 
 		wp_enqueue_script(
 			'nahnu-video-admin-settings',
 			NAHNU_VIDEO_URL . 'assets/js/admin-settings.js',
 			array(),
-			NAHNU_VIDEO_VERSION,
+			nahnu_video_asset_version( 'assets/js/admin-settings.js' ),
 			true
 		);
 
@@ -267,11 +277,13 @@ class Nahnu_Video_Admin_Settings {
 			<div class="nahnu-settings-shell">
 				<nav class="nahnu-settings-nav" aria-label="<?php esc_attr_e( 'Settings sections', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>">
 					<a href="#section-api"><?php esc_html_e( 'API Connection', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
-					<a href="#section-player"><?php esc_html_e( 'Player Parameters', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
+					<a href="#section-player"><?php esc_html_e( 'Player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
+					<a href="#section-branding"><?php esc_html_e( 'Player Branding', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-hover"><?php esc_html_e( 'Hover Preview', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-brand"><?php esc_html_e( 'Label Colors', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-grid"><?php esc_html_e( 'Default Grid Layout', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-sync"><?php esc_html_e( 'Library Sync', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
+					<a href="#section-editor"><?php esc_html_e( 'Block Editor', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-stats"><?php esc_html_e( 'Statistics', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-webhook"><?php esc_html_e( 'Bunny Webhook', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
 					<a href="#section-advanced"><?php esc_html_e( 'Advanced', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></a>
@@ -334,12 +346,41 @@ class Nahnu_Video_Admin_Settings {
 					</div>
 				</div>
 
-				<!-- Bunny embed player parameters -->
+				<!-- Player: which one, and its playback parameters -->
 				<div class="nahnu-card" id="section-player">
-					<h2><?php esc_html_e( 'Bunny Player Parameters', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h2>
+					<h2><?php esc_html_e( 'Player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h2>
 					<p class="nahnu-card-desc">
-						<?php esc_html_e( 'These map directly to the embed URL parameters Bunny\'s player documents. The player\'s own accent color is a library-wide setting in your Bunny dashboard, not something this plugin controls. See Label Colors below for what this plugin does style itself.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
+						<?php esc_html_e( 'Choose which player shows your videos, then set the playback defaults both players follow.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
 					</p>
+
+					<div class="nahnu-row">
+						<label><?php esc_html_e( 'Player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></label>
+						<div class="nahnu-field nahnu-player-choice">
+							<label class="nahnu-radio-card">
+								<input type="radio" name="<?php echo esc_attr( $opt ); ?>[player_mode]" value="nahnu" <?php checked( $settings['player_mode'], 'nahnu' ); ?>>
+								<span class="nahnu-radio-card-text">
+									<strong><?php esc_html_e( 'Nahnu Player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?> <em class="nahnu-badge"><?php esc_html_e( 'Recommended', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></em></strong>
+									<span><?php esc_html_e( 'Our player, rendered right on your page from the same Bunny stream, and built on Plyr and hls.js, the same foundation as Bunny\'s own player. Because it\'s part of your page rather than a frame from Bunny\'s servers, you get far more control over it: your brand colors on the play button, progress bar, controls and captions (see Player Branding), applied the moment you save; the same look for single videos, grids and playlists; and it can be styled further with your own CSS. Quality, speed, captions, picture-in-picture, AirPlay and fullscreen are all built in.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></span>
+								</span>
+							</label>
+							<label class="nahnu-radio-card">
+								<input type="radio" name="<?php echo esc_attr( $opt ); ?>[player_mode]" value="bunny" <?php checked( $settings['player_mode'], 'bunny' ); ?>>
+								<span class="nahnu-radio-card-text">
+									<strong><?php esc_html_e( 'Bunny player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></strong>
+									<span><?php esc_html_e( 'Bunny\'s own embed, exactly as pasting their embed code. Its look is set in your Bunny dashboard, not here.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></span>
+								</span>
+							</label>
+							<div class="nahnu-player-note">
+								<strong><?php esc_html_e( 'Why we kept the Bunny player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></strong>
+								<ul>
+									<li><?php esc_html_e( 'View counts: Bunny counts views through its own player, so plays in the Nahnu Player may not show in Bunny\'s statistics or this plugin\'s Stats column. If those numbers matter to you, use the Bunny player.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
+									<li><?php esc_html_e( 'Locked-down Pull Zones: the Nahnu Player loads the video stream directly, so it can\'t play when your Pull Zone has "Block Direct URL File Access" turned on or enforces Token Authentication on every file. Bunny\'s player handles that on its side.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
+									<li><?php esc_html_e( 'Bunny-only features: anything you\'ve set up in Bunny\'s player settings (watermark, custom controls, heatmap) only exists in Bunny\'s player. Chromecast works in both: in the Nahnu Player it\'s an option below, because it loads a script from Google.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
+								</ul>
+								<p><?php esc_html_e( 'You can switch at any time, and any single shortcode or block can use the other player with player="bunny" or player="nahnu".', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+							</div>
+						</div>
+					</div>
 
 					<div class="nahnu-row">
 						<label><?php esc_html_e( 'Autoplay', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></label>
@@ -404,8 +445,21 @@ class Nahnu_Video_Admin_Settings {
 							<label class="nahnu-toggle-row">
 								<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[chromecast]" value="1" <?php checked( $settings['chromecast'] ); ?>>
 								<span class="nahnu-toggle-visual"></span>
-								<?php esc_html_e( 'Show the Chromecast button in the player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
+								<?php esc_html_e( 'Bunny player: show its Chromecast button', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
 							</label>
+							<label class="nahnu-toggle-row nahnu-toggle-row-spaced">
+								<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[nahnu_cast]" value="1" <?php checked( $settings['nahnu_cast'] ); ?>>
+								<span class="nahnu-toggle-visual"></span>
+								<?php esc_html_e( 'Nahnu Player: add a Chromecast button', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
+							</label>
+							<div class="nahnu-player-note nahnu-cast-note">
+								<strong><?php esc_html_e( 'About Chromecast in the Nahnu Player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></strong>
+								<ul>
+									<li><?php esc_html_e( 'Uses Google\'s servers: casting needs Google\'s Cast script, which Google only allows to be loaded from its own server (www.gstatic.com), so it can\'t be bundled with this plugin. When this is on, visitors\' browsers download that script from Google on pages with a Nahnu Player, which means Google receives their IP address and browser details, under Google\'s own privacy policy. That\'s why it\'s off by default.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
+									<li><?php esc_html_e( 'Only loaded where it can work: Chrome and Edge on computers and Android. Safari and iPhone/iPad never load it; they cast with AirPlay, which is always available.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
+									<li><?php esc_html_e( 'The TV plays the video straight from your Bunny Pull Zone, so the Pull Zone must allow cross-site requests (CORS) and must not require Token Authentication on the video stream.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
+								</ul>
+							</div>
 						</div>
 					</div>
 
@@ -452,6 +506,42 @@ class Nahnu_Video_Admin_Settings {
 							</label>
 						</div>
 					</div>
+				</div>
+
+				<!-- Player Branding: colors for the Nahnu Player (local CSS) -->
+				<div class="nahnu-card" id="section-branding">
+					<h2><?php esc_html_e( 'Player Branding', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h2>
+					<p class="nahnu-card-desc"><?php esc_html_e( 'Your brand colors for the Nahnu Player (Settings → Player). They are plain CSS on your site and apply the moment you save. Bunny\'s own iframe player can\'t be styled from your site; its colors are set in your Bunny dashboard.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+
+					<?php
+					$branding_colors = array(
+						'player_key_color'    => array( __( 'Key Color', 'nahnu-video-for-bunny-stream-bunny-net' ), '#4a7c3f', __( 'The accent: progress bar, big play button, and control highlights.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						'captions_font_color' => array( __( 'Captions Text', 'nahnu-video-for-bunny-stream-bunny-net' ), '#ffffff', '' ),
+						'captions_background' => array( __( 'Captions Background', 'nahnu-video-for-bunny-stream-bunny-net' ), '#000000', __( 'Untick "Set" to use the player\'s default for that color.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+					);
+					foreach ( $branding_colors as $color_key => $color_meta ) :
+						$is_set = '' !== $settings[ $color_key ];
+						?>
+						<div class="nahnu-row">
+							<label for="<?php echo esc_attr( $color_key ); ?>"><?php echo esc_html( $color_meta[0] ); ?></label>
+							<div class="nahnu-field nahnu-field-color">
+								<input type="color" id="<?php echo esc_attr( $color_key ); ?>" name="<?php echo esc_attr( $opt ); ?>[<?php echo esc_attr( $color_key ); ?>]" value="<?php echo esc_attr( $is_set ? $settings[ $color_key ] : $color_meta[1] ); ?>" <?php disabled( ! $is_set ); ?>>
+								<label class="nahnu-color-toggle"><input type="checkbox" class="nahnu-color-enable" data-target="<?php echo esc_attr( $color_key ); ?>" <?php checked( $is_set ); ?>> <?php esc_html_e( 'Set', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></label>
+								<?php if ( $color_meta[2] ) : ?>
+									<p class="description"><?php echo esc_html( $color_meta[2] ); ?></p>
+								<?php endif; ?>
+							</div>
+						</div>
+					<?php endforeach; ?>
+
+					<div class="nahnu-row">
+						<label for="player_control_color"><?php esc_html_e( 'Controls Color', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></label>
+						<div class="nahnu-field nahnu-field-color">
+							<input type="color" id="player_control_color" name="<?php echo esc_attr( $opt ); ?>[player_control_color]" value="<?php echo esc_attr( $settings['player_control_color'] ); ?>">
+							<p class="description"><?php esc_html_e( 'Icons and text in the control bar.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+						</div>
+					</div>
+
 				</div>
 
 				<!-- Hover preview -->
@@ -585,6 +675,44 @@ class Nahnu_Video_Admin_Settings {
 							<p class="description">
 								<?php esc_html_e( 'Sync pulls in new videos, but it also refreshes everything about videos you\'ve already synced: title, duration, view count, and the cover photo/thumbnail. Click it again any time you change something for a video directly in Bunny\'s dashboard (a new title, a different cover photo, a new upload replacing an old one) so WordPress reflects it. WordPress never overwrites anything you\'ve set yourself here, like categories, tags, or an already-published/draft status. Videos you deleted in Bunny are moved to the Trash here (never deleted outright), so you can restore one if it was a mistake.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
 							</p>
+						</div>
+					</div>
+				</div>
+
+				<!-- Block editor troubleshooting -->
+				<div class="nahnu-card" id="section-editor">
+					<h2><?php esc_html_e( 'Block Editor', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h2>
+					<p class="nahnu-card-desc"><?php esc_html_e( 'How Nahnu Video blocks preview while you edit. The editor preview is there to show what your page will look like, not to play your videos. Nothing here changes the published page.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+
+					<div class="nahnu-row">
+						<label><?php esc_html_e( 'Preview player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></label>
+						<div class="nahnu-field">
+							<label class="nahnu-toggle-row">
+								<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[editor_bunny_player]" value="1" <?php checked( $settings['editor_bunny_player'] ); ?>>
+								<span class="nahnu-toggle-visual"></span>
+								<?php esc_html_e( 'Use Bunny\'s player in the editor preview', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
+							</label>
+							<div class="nahnu-player-note nahnu-diagnostics-note">
+								<strong><?php esc_html_e( 'Leave this off unless you\'re debugging', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></strong>
+								<p><?php esc_html_e( 'What the editor preview is for: seeing what your page will look like while you build it (the thumbnail, the size and layout, labels, grid columns, the playlist), not watching your videos. Watch and test playback on the published page or with Preview. That\'s why, by default, every Nahnu Video, Grid and Playlist block previews with the Nahnu Player, whichever player the block itself uses: its thumbnails are served by your own site, so they show reliably in the editor, and videos never start on their own while you edit.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+								<p><?php esc_html_e( 'Turning this on previews with Bunny\'s own iframe player instead. It\'s only kept for debugging, and for when we\'re working on the plugin itself: Bunny\'s player inside the editor\'s frame is the part that has been hard to make reliable. Either way, the published page uses whichever player you chose under Player above, or on the block.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+							</div>
+						</div>
+					</div>
+
+					<div class="nahnu-row">
+						<label><?php esc_html_e( 'Preview diagnostics', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></label>
+						<div class="nahnu-field">
+							<label class="nahnu-toggle-row">
+								<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[editor_diagnostics]" value="1" <?php checked( $settings['editor_diagnostics'] ); ?>>
+								<span class="nahnu-toggle-visual"></span>
+								<?php esc_html_e( 'Show a notice in the block editor when a thumbnail can\'t be shown', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
+							</label>
+							<div class="nahnu-player-note nahnu-diagnostics-note">
+								<strong><?php esc_html_e( 'For debugging only', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></strong>
+								<p><?php esc_html_e( 'When this is on, a Nahnu Video block whose preview can\'t show a thumbnail gets a yellow notice listing each image, its state and its URL, which is what we need to track the cause down. It\'s only visible to people editing in the block editor, never to visitors.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+								<p><?php esc_html_e( 'Why it exists: the block editor\'s live preview has been the one part of this plugin that\'s been hard to get fully reliable (it renders inside the editor\'s own frame, which behaves differently from a real page). The front end, the published page your visitors see, has always worked well, so we\'re not worried about it, and you can leave this off unless you\'re helping us look into an editor problem.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></p>
+							</div>
 						</div>
 					</div>
 				</div>

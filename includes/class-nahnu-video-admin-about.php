@@ -40,7 +40,7 @@ class Nahnu_Video_Admin_About {
 			'nahnu-video-admin-about',
 			NAHNU_VIDEO_URL . 'assets/css/admin-about.css',
 			array(),
-			NAHNU_VIDEO_VERSION
+			nahnu_video_asset_version( 'assets/css/admin-about.css' )
 		);
 	}
 
@@ -197,11 +197,11 @@ class Nahnu_Video_Admin_About {
 			<div class="nahnu-card nahnu-about-card-limitations">
 				<h2><?php esc_html_e( 'Known Limitations', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></h2>
 				<ul class="nahnu-about-limitations-list">
-					<li><?php esc_html_e( 'If Hover Preview is turned on, thumbnails may not load in the block editor\'s live preview for the Nahnu Video / Nahnu Video Grid blocks.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
-					<li><?php esc_html_e( 'The Nahnu Video Playlist block\'s thumbnail grid may not load thumbnails in the block editor\'s live preview.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
+					<li><?php esc_html_e( 'Block editor previews: in 1.0.0 and 1.0.1, thumbnails in the Nahnu Video / Grid (with Hover Preview on) and Playlist blocks could fail to load in the editor\'s live preview. From 1.0.2 the preview uses local copies of the thumbnails (wp-content/uploads/nahnu-video-thumbs) instead of the CDN, and an optional diagnostics notice (Settings → Block Editor) shows exactly why if one still fails. The published page was never affected.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
+					<li><?php esc_html_e( 'It needs direct access to the HLS stream, so Pull Zones with "Block Direct URL File Access" or Token Authentication on every path need the Bunny player. Bunny counts views through its own player, so Nahnu Player plays may not be counted. Chromecast in the Nahnu Player is an opt-in setting (Settings → Player) because it loads Google\'s Cast script from Google\'s server.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></li>
 				</ul>
 				<p class="nahnu-about-note">
-					<?php esc_html_e( 'Both of these are editor-preview issues only, what visitors actually see on the published page is unaffected. This is a free plugin maintained in our spare time, and this particular editor-preview quirk needs more time to track down properly than we\'ve been able to give it so far. It\'s also our first time building real block editor integration ourselves, we normally just build with shortcodes, so there\'s a real learning curve on our end with how the block editor\'s preview machinery works internally. We\'re not too worried about it precisely because the front end works correctly; we\'ll keep chipping away at the editor preview itself in a future update.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
+					<?php esc_html_e( 'This is a free plugin maintained in our spare time, and the block editor is still newer ground for us than shortcodes. The front end has always worked well, so we\'re not worried about it; if you\'d like to help with the editor preview, turn on Settings → Block Editor → Preview diagnostics and send us what the notice shows.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>
 				</p>
 			</div>
 

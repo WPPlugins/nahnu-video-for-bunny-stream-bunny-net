@@ -14,6 +14,8 @@
 		initSyncNow();
 		initRefreshAllStats();
 		initCopyWebhook();
+		initBranding();
+		initPlayerChoice();
 	} );
 
 	/**
@@ -273,5 +275,42 @@
 				done();
 			}
 		} );
+	}
+
+	/**
+	 * Player Branding card: the "Set" tick next to each color enables or
+	 * disables that color input. A disabled input isn't submitted, so the
+	 * saved value becomes empty and the player's default color is used.
+	 */
+	function initBranding() {
+		document.querySelectorAll( '.nahnu-color-enable' ).forEach( function ( box ) {
+			box.addEventListener( 'change', function () {
+				var input = document.getElementById( box.getAttribute( 'data-target' ) );
+				if ( input ) {
+					input.disabled = ! box.checked;
+				}
+			} );
+		} );
+	}
+
+	/**
+	 * Marks the checked player card with .is-checked, for browsers
+	 * without CSS :has() support (the CSS handles everything else).
+	 */
+	function initPlayerChoice() {
+		var cards = document.querySelectorAll( '.nahnu-player-choice .nahnu-radio-card' );
+		function sync() {
+			cards.forEach( function ( card ) {
+				var input = card.querySelector( 'input[type="radio"]' );
+				card.classList.toggle( 'is-checked', !! ( input && input.checked ) );
+			} );
+		}
+		cards.forEach( function ( card ) {
+			var input = card.querySelector( 'input[type="radio"]' );
+			if ( input ) {
+				input.addEventListener( 'change', sync );
+			}
+		} );
+		sync();
 	}
 } )();

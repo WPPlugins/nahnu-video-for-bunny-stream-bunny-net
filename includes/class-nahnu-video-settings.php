@@ -47,17 +47,17 @@ class Nahnu_Video_Settings {
 			// plugin builds stays plain and unsigned until a key is
 			// saved here. See Nahnu_Video_Bunny_API::sign_cdn_urls().
 			'cdn_token_auth_key' => '',
+			// Player Branding (Settings → Player Branding): colors for the
+			// Nahnu Player, written into its CSS variables. Empty means
+			// "use the player's own default".
+			'player_key_color'     => '',
+			'captions_font_color'  => '',
+			'captions_background'  => '',
 			// The following map directly to Bunny's own documented embed
 			// URL query parameters (bunny.net/docs/stream/embedding,
 			// verified directly against their current parameter table,
 			// these are the only playback behaviors actually controllable
-			// from outside Bunny's player chrome). Bunny's player accent
-			// *color* (PlayerKeyColor) is deliberately NOT here: it's a
-			// library-wide setting via Bunny's separate account-level
-			// Management API, not a per-embed parameter, and not
-			// something this plugin can apply per video, see the Brand
-			// & Label Colors card in Settings for what actually is
-			// controllable per video.
+			// from outside Bunny's player chrome).
 			'autoplay'          => false,
 			'loop'              => false,
 			'muted'             => false,
@@ -76,6 +76,25 @@ class Nahnu_Video_Settings {
 			// same iframe-immediately behavior as before until
 			// someone opts in.
 			'hover_preview'     => false,
+			// Which player renders videos: 'nahnu' (the Nahnu Player, the
+			// default: Plyr + hls.js rendered on the page, colored from
+			// Player Branding) or 'bunny' (Bunny's own iframe embed).
+			// Overridable per shortcode/block with player="".
+			'player_mode'       => 'nahnu',
+			// Chromecast in the Nahnu Player. Off by default because turning
+			// it on makes visitors' browsers load Google's Cast script from
+			// www.gstatic.com (see Nahnu_Video_Render::ensure_local_player_assets()).
+			// Unrelated to 'chromecast' above, which is Bunny's iframe player.
+			'nahnu_cast'        => false,
+			// Block editor thumbnail diagnostics notice. Off by default:
+			// a troubleshooting aid only, see Settings → Block Editor.
+			'editor_diagnostics' => false,
+			// The block editor's live preview always uses the Nahnu Player
+			// (it works better inside the editor). When true, the preview
+			// uses Bunny's iframe player instead, for debugging / plugin
+			// development. The published page is never affected.
+			'editor_bunny_player' => false,
+			'player_control_color' => '#ffffff',
 			// Not a Bunny embed parameter: this plugin's own overlay
 			// styling for the [bunny_video] "label" badge.
 			'label_bg_color'    => '#4a7c3f',

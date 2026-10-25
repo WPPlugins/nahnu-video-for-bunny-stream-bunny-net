@@ -44,14 +44,14 @@ class Nahnu_Video_Admin_Docs {
 			'nahnu-video-admin-docs',
 			NAHNU_VIDEO_URL . 'assets/css/admin-docs.css',
 			array(),
-			NAHNU_VIDEO_VERSION
+			nahnu_video_asset_version( 'assets/css/admin-docs.css' )
 		);
 
 		wp_enqueue_script(
 			'nahnu-video-admin-docs',
 			NAHNU_VIDEO_URL . 'assets/js/admin-docs.js',
 			array(),
-			NAHNU_VIDEO_VERSION,
+			nahnu_video_asset_version( 'assets/js/admin-docs.js' ),
 			true
 		);
 	}
@@ -164,6 +164,10 @@ class Nahnu_Video_Admin_Docs {
 					__( 'Adds a corner badge and a callout note over the player. label_bg/label_color are optional, omit them to use your Settings → Brand & Label Colors default.', 'nahnu-video-for-bunny-stream-bunny-net' )
 				);
 				self::example(
+					'[bunny_video id="123" player="nahnu"]',
+					__( 'Uses the Nahnu Player (rendered on your page, with your brand colors) instead of Bunny\'s iframe. player="bunny" forces the iframe. Without the attribute, the site-wide choice under Settings → Player applies. Works on [bunny_grid] and [bunny_playlist] too.', 'nahnu-video-for-bunny-stream-bunny-net' )
+				);
+				self::example(
 					'[bunny_video id="123" autoplay="true"]',
 					__( 'Overrides the site-wide autoplay setting just for this one embed.', 'nahnu-video-for-bunny-stream-bunny-net' )
 				);
@@ -182,6 +186,7 @@ class Nahnu_Video_Admin_Docs {
 						array( 'note_position', 'top-left, top-right, bottom-left, bottom-right, bottom-banner', 'top-right', __( 'Where the note sits.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'autoplay', 'true, false', __( 'site setting', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Whether the video starts playing as soon as the embed loads.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'preload', 'true, false', __( 'site setting', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Whether the video starts buffering before it\'s clicked.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'player', 'nahnu, bunny', __( 'site setting', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Which player to use: the Nahnu Player (on-page, brand colors) or Bunny\'s iframe. Defaults to Settings → Player.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'class', __( 'any CSS class name', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'none', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Adds a custom class to the wrapper for your own styling.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 					)
 				);
@@ -225,6 +230,7 @@ class Nahnu_Video_Admin_Docs {
 						array( 'count', __( 'a number', 'nahnu-video-for-bunny-stream-bunny-net' ), '9', __( 'Maximum videos shown. Ignored if "ids" is set.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'orderby', 'date, title, views', 'date', __( 'Sort field. Ignored if "ids" is set, since manual order is preserved instead.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'order', 'ASC, DESC', 'DESC', __( 'Sort direction.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'player', 'nahnu, bunny', __( 'site setting', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Which player to use: the Nahnu Player (on-page, brand colors) or Bunny\'s iframe. Defaults to Settings → Player.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'class', __( 'any CSS class name', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'none', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Adds a custom class to the grid wrapper.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 					)
 				);
@@ -261,6 +267,7 @@ class Nahnu_Video_Admin_Docs {
 						array( 'count', __( 'a number', 'nahnu-video-for-bunny-stream-bunny-net' ), '9', __( 'Maximum videos shown. Ignored if "ids" is set.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'orderby', 'date, title, views', 'date', __( 'Sort field. Ignored if "ids" is set, since manual order is preserved instead.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'order', 'ASC, DESC', 'DESC', __( 'Sort direction.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'player', 'nahnu, bunny', __( 'site setting', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Which player to use: the Nahnu Player (on-page, brand colors) or Bunny\'s iframe. Defaults to Settings → Player.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'class', __( 'any CSS class name', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'none', 'nahnu-video-for-bunny-stream-bunny-net' ), __( 'Adds a custom class to the playlist wrapper.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 					)
 				);
@@ -452,6 +459,11 @@ class Nahnu_Video_Admin_Docs {
 						array( 'nahnu_video_remove_missing_on_sync', '$enabled', 'bool', __( 'Return false to stop Sync Now trashing videos that no longer exist in Bunny.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'nahnu_video_refresh_retry_delays', '$delays, $guid', 'int[]', __( 'Seconds between "still encoding?" checks after an import. An empty array turns them off.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 						array( 'nahnu_video_webhook_imports_new', '$import, $guid', 'bool', __( 'Return false so the webhook only refreshes videos already here and never imports new ones.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_player_mode', '$mode, $atts', 'string', __( 'Force \'nahnu\' or \'bunny\' as the player for an embed.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_local_player_options', '$options, $video', 'array', __( 'Change what one Nahnu Player receives: HLS URL, poster, captions, playback flags.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_cast_sdk_url', '$url', 'string', __( 'Change where Google\'s Cast script is loaded from, when Chromecast is on for the Nahnu Player.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_editor_local_thumbnails', '$enabled', 'bool', __( 'Return false to make the editor preview load thumbnails from the CDN instead of local copies.', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
+						array( 'nahnu_video_is_editor_preview', '$is_preview', 'bool', __( 'Whether the current render is treated as a block editor preview (no lazy-loading, no hover video).', 'nahnu-video-for-bunny-stream-bunny-net' ) ),
 					)
 				); ?>
 

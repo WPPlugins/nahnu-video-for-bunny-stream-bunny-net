@@ -33,6 +33,276 @@ class Nahnu_Video_Render {
 	/** Tracks whether playlist.js has been enqueued yet this request. */
 	private static $playlist_assets_enqueued = false;
 
+	/** Tracks whether the Nahnu Player (Plyr + hls.js) assets have been enqueued yet this request. */
+	private static $local_player_assets_enqueued = false;
+
+	/**
+	 * Which player an embed uses: 'nahnu' (the Nahnu Player, rendered on
+	 * the page from the HLS stream) or 'bunny' (Bunny's iframe embed).
+	 * A shortcode/block attribute wins, then the site-wide setting.
+	 *
+	 * @param array $atts Render attributes (may carry 'player').
+	 * @return string 'nahnu' or 'bunny'.
+	 */
+	public static function player_mode( array $atts = array() ) {
+		// The block editor's live preview: the Nahnu Player by default,
+		// whatever the embed itself uses, because it works far better
+		// inside the editor than Bunny's iframe. Settings → Block Editor
+		// can switch the preview to Bunny's player for debugging.
+		if ( self::is_editor_preview() ) {
+			$mode = Nahnu_Video_Settings::get( 'editor_bunny_player', false ) ? 'bunny' : 'nahnu';
+			/** This filter is documented below. */
+			$mode = apply_filters( 'nahnu_video_player_mode', $mode, $atts );
+			return 'nahnu' === $mode ? 'nahnu' : 'bunny';
+		}
+
+		$requested = isset( $atts['player'] ) ? strtolower( trim( (string) $atts['player'] ) ) : '';
+		if ( in_array( $requested, array( 'nahnu', 'local', 'plyr' ), true ) ) {
+			$mode = 'nahnu';
+		} elseif ( in_array( $requested, array( 'bunny', 'iframe' ), true ) ) {
+			$mode = 'bunny';
+		} else {
+			$mode = ( 'nahnu' === Nahnu_Video_Settings::get( 'player_mode', 'nahnu' ) ) ? 'nahnu' : 'bunny';
+		}
+
+		/**
+		 * Filters which player renders an embed.
+		 *
+		 * @param string $mode 'nahnu' or 'bunny'.
+		 * @param array  $atts Render attributes.
+		 */
+		$mode = apply_filters( 'nahnu_video_player_mode', $mode, $atts );
+		return 'nahnu' === $mode ? 'nahnu' : 'bunny';
+	}
+
+	/**
+	 * The JSON options one Nahnu Player reads from its wrapper's
+	 * data-nahnu-player attribute (see assets/js/local-player.js).
+	 *
+	 * @param array $video  Resolved video data.
+	 * @param array $params Resolved embed params (same array the iframe src is built from).
+	 * @return array
+	 */
+	private static function local_player_options( array $video, array $params ) {
+		$options = array(
+			'hls'              => $video['hls'],
+			'poster'           => self::thumbnail_src( $video ),
+			'title'            => $video['title'],
+			'autoplay'         => ! empty( $params['autoplay'] ) && ! self::is_editor_preview(), // Never start playing on its own while someone is editing.
+			'muted'            => ! empty( $params['muted'] ),
+			'loop'             => ! empty( $params['loop'] ),
+			'preload'          => ! empty( $params['preload'] ) && ! self::is_editor_preview(),
+			'show_speed'       => ! empty( $params['show_speed'] ),
+			'compact'          => ! empty( $params['compact_controls'] ),
+			'disable_airplay'  => ! empty( $params['disable_airplay'] ),
+			'captions'         => isset( $video['captions'] ) ? $video['captions'] : array(),
+			'captions_default' => false,
+			'cast'             => (bool) Nahnu_Video_Settings::get( 'nahnu_cast', false ) && ! self::is_editor_preview(),
+		);
+
+		/**
+		 * Filters the options handed to one Nahnu Player.
+		 *
+		 * @param array $options
+		 * @param array $video
+		 */
+		return apply_filters( 'nahnu_video_local_player_options', $options, $video );
+	}
+
+	/**
+	 * The <video> element (poster + caption tracks) a Nahnu Player boots
+	 * from. Without JavaScript it stays a plain video with native
+	 * controls; local-player.js replaces it with Plyr.
+	 *
+	 * Echoes directly through wp_kses() with an explicit allowlist (the
+	 * same pattern the admin screens use), rather than returning a
+	 * string for the caller to echo.
+	 *
+	 * @param array $options From local_player_options().
+	 */
+	private static function local_video_tag( array $options ) {
+		$html = '<video class="nahnu-local-video" playsinline controls preload="none"'
+			. ( $options['poster'] ? ' poster="' . esc_url( $options['poster'] ) . '"' : '' )
+			. ( $options['muted'] ? ' muted' : '' )
+			. ( $options['loop'] ? ' loop' : '' )
+			. ' style="width:100%;height:100%;display:block;">';
+		foreach ( (array) $options['captions'] as $track ) {
+			if ( empty( $track['src'] ) ) {
+				continue;
+			}
+			$html .= '<track kind="captions" srclang="' . esc_attr( $track['srclang'] ) . '" label="' . esc_attr( $track['label'] ) . '" src="' . esc_url( $track['src'] ) . '">';
+		}
+		$html .= '</video>';
+
+		echo wp_kses(
+			$html,
+			array(
+				'video' => array(
+					'class'       => true,
+					'playsinline' => true,
+					'controls'    => true,
+					'preload'     => true,
+					'poster'      => true,
+					'muted'       => true,
+					'loop'        => true,
+					'style'       => true,
+				),
+				'track' => array(
+					'kind'    => true,
+					'srclang' => true,
+					'label'   => true,
+					'src'     => true,
+				),
+			)
+		);
+	}
+
+	/**
+	 * Enqueues Plyr, hls.js and this plugin's player script/styles, once
+	 * per request and only when a Nahnu Player is actually rendered.
+	 * The editor preview skips the scripts (it only shows the poster).
+	 */
+	private static function ensure_local_player_assets() {
+		if ( self::$local_player_assets_enqueued ) {
+			return;
+		}
+		self::$local_player_assets_enqueued = true;
+		self::enqueue_local_player_assets();
+	}
+
+	/**
+	 * Enqueues everything the Nahnu Player needs: Plyr, hls.js, the
+	 * player script and styles, the brand-color CSS and the script's
+	 * settings. Used for real pages (on demand, from ensure_local_player_assets())
+	 * and for the block editor canvas (Nahnu_Video_Blocks::enqueue_editor_canvas_assets()),
+	 * where the preview's player is made playable.
+	 */
+	public static function enqueue_local_player_assets() {
+		wp_enqueue_style( 'nahnu-video-frontend', NAHNU_VIDEO_URL . 'assets/css/frontend.css', array(), nahnu_video_asset_version( 'assets/css/frontend.css' ) );
+		wp_enqueue_style( 'nahnu-video-plyr', NAHNU_VIDEO_URL . 'assets/vendor/plyr/plyr.css', array(), '3.8.5' );
+		wp_enqueue_style( 'nahnu-video-local-player', NAHNU_VIDEO_URL . 'assets/css/local-player.css', array( 'nahnu-video-plyr', 'nahnu-video-frontend' ), nahnu_video_asset_version( 'assets/css/local-player.css' ) );
+		wp_add_inline_style( 'nahnu-video-local-player', self::local_player_inline_css() );
+
+		wp_enqueue_script( 'nahnu-video-hls', NAHNU_VIDEO_URL . 'assets/vendor/hls/hls.min.js', array(), '1.6.13', true );
+		wp_enqueue_script( 'nahnu-video-plyr', NAHNU_VIDEO_URL . 'assets/vendor/plyr/plyr.min.js', array(), '3.8.5', true );
+		wp_enqueue_script( 'nahnu-video-local-player', NAHNU_VIDEO_URL . 'assets/js/local-player.js', array( 'nahnu-video-hls', 'nahnu-video-plyr' ), nahnu_video_asset_version( 'assets/js/local-player.js' ), true );
+		wp_localize_script(
+			'nahnu-video-local-player',
+			'NahnuVideoPlayerConfig',
+			array(
+				'iconUrl'    => NAHNU_VIDEO_URL . 'assets/vendor/plyr/plyr.svg',
+				/**
+				 * Filters the URL of Google's Cast sender script, loaded by
+				 * local-player.js only when Chromecast is on (Settings →
+				 * Player) and only in browsers that can cast. Google requires
+				 * loading it from its own server.
+				 *
+				 * @param string $url
+				 */
+				'castSdkUrl' => ( Nahnu_Video_Settings::get( 'nahnu_cast', false ) && ! is_admin() )
+					? (string) apply_filters( 'nahnu_video_cast_sdk_url', 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1' )
+					: '',
+				'i18n'       => array(
+					'auto'     => __( 'Auto', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'play'     => __( 'Play', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'pause'    => __( 'Pause', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'mute'     => __( 'Mute', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'unmute'   => __( 'Unmute', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'settings' => __( 'Settings', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'speed'    => __( 'Speed', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'quality'  => __( 'Quality', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'captions' => __( 'Captions', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'enterFullscreen' => __( 'Enter fullscreen', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'exitFullscreen'  => __( 'Exit fullscreen', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'cast'            => __( 'Cast to a device', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					/* translators: %s: name of the Chromecast device, e.g. "Living Room TV" */
+					'castingTo'       => __( 'Playing on %s', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'castingGeneric'  => __( 'Playing on your TV', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'castStop'        => __( 'Stop casting', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'castPlayPause'   => __( 'Play / pause on TV', 'nahnu-video-for-bunny-stream-bunny-net' ),
+					'castError'       => __( 'This video could not be cast. The Pull Zone may be blocking requests from the TV (CORS or Token Authentication).', 'nahnu-video-for-bunny-stream-bunny-net' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * playlist.js (thumbnail click switches the player), for the editor
+	 * canvas, where render-time enqueueing doesn't reach.
+	 */
+	public static function enqueue_playlist_script() {
+		wp_enqueue_script( 'nahnu-video-playlist', NAHNU_VIDEO_URL . 'assets/js/playlist.js', array(), nahnu_video_asset_version( 'assets/js/playlist.js' ), true );
+	}
+
+	/**
+	 * Settings → Player Branding, written into the CSS variables Plyr is
+	 * themed with, scoped to this plugin's players only.
+	 *
+	 * @return string CSS.
+	 */
+	public static function local_player_inline_css() {
+		$settings = Nahnu_Video_Settings::get_all();
+		$vars     = array(
+			'--nahnu-player-key-color'           => $settings['player_key_color'],
+			'--nahnu-player-control-color'       => $settings['player_control_color'],
+			'--nahnu-player-control-color-hover' => $settings['player_control_color'],
+			'--nahnu-player-captions-text'       => $settings['captions_font_color'],
+			'--nahnu-player-captions-background' => $settings['captions_background'],
+		);
+		$css = '';
+		foreach ( $vars as $name => $value ) {
+			$value = sanitize_hex_color( (string) $value );
+			if ( $value ) {
+				$css .= $name . ':' . $value . ';';
+			}
+		}
+		return $css ? '.nahnu-local-player,.nahnu-local-player-card{' . $css . '}' : '';
+	}
+
+	/**
+	 * Whether this render is for the block editor's live preview, which
+	 * arrives through WordPress's REST block-renderer endpoint
+	 * (<ServerSideRender>) rather than a real page view. The markup is
+	 * kept the same as the front end apart from two things that only
+	 * make sense on a real page: images aren't lazy-loaded (the editor
+	 * canvas is an iframe, and a lazy image there can sit unloaded
+	 * until the canvas is scrolled, which reads as "broken"), and the
+	 * hover-preview <video> is left out (hover-preview.js never runs in
+	 * the editor, so nothing would ever play it).
+	 *
+	 * @return bool
+	 */
+	public static function is_editor_preview() {
+		if ( ! defined( 'REST_REQUEST' ) || ! REST_REQUEST ) {
+			return false;
+		}
+		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+
+		/**
+		 * Filters whether the current render is treated as a block
+		 * editor preview.
+		 *
+		 * @param bool $is_preview
+		 */
+		return (bool) apply_filters( 'nahnu_video_is_editor_preview', false !== strpos( $request_uri, 'block-renderer' ) );
+	}
+
+	/**
+	 * The thumbnail URL to put in an <img>: the CDN URL on the front end,
+	 * a locally cached copy in the block editor preview (see
+	 * Nahnu_Video_Thumbnail_Cache for why).
+	 *
+	 * @param array $video Resolved video data.
+	 * @return string
+	 */
+	private static function thumbnail_src( array $video ) {
+		if ( ! self::is_editor_preview() || empty( $video['thumbnail'] ) ) {
+			return $video['thumbnail'];
+		}
+		$thumb_fn = ! empty( $video['post_id'] ) ? get_post_meta( $video['post_id'], Nahnu_Video_Sync::META_THUMBNAIL_FILENAME, true ) : '';
+		return Nahnu_Video_Thumbnail_Cache::editor_src( $video['guid'], $thumb_fn ?: 'thumbnail.jpg', $video['thumbnail'] );
+	}
+
 	/**
 	 * Registers frontend.css, but only actually prints it if a video is
 	 * rendered on the page. JavaScript is only enqueued when Settings →
@@ -50,7 +320,7 @@ class Nahnu_Video_Render {
 			'nahnu-video-frontend',
 			NAHNU_VIDEO_URL . 'assets/css/frontend.css',
 			array(),
-			NAHNU_VIDEO_VERSION
+			nahnu_video_asset_version( 'assets/css/frontend.css' )
 		);
 
 		if ( Nahnu_Video_Settings::get( 'hover_preview', false ) ) {
@@ -58,7 +328,7 @@ class Nahnu_Video_Render {
 				'nahnu-video-hover-preview',
 				NAHNU_VIDEO_URL . 'assets/js/hover-preview.js',
 				array(),
-				NAHNU_VIDEO_VERSION,
+				nahnu_video_asset_version( 'assets/js/hover-preview.js' ),
 				true
 			);
 		}
@@ -81,7 +351,7 @@ class Nahnu_Video_Render {
 			'nahnu-video-playlist',
 			NAHNU_VIDEO_URL . 'assets/js/playlist.js',
 			array(),
-			NAHNU_VIDEO_VERSION,
+			nahnu_video_asset_version( 'assets/js/playlist.js' ),
 			true
 		);
 	}
@@ -333,6 +603,11 @@ class Nahnu_Video_Render {
 		// something else.
 		$current = $videos[0];
 
+		$use_local_player = ( 'nahnu' === self::player_mode( $atts ) ) && ! empty( $current['hls'] );
+		if ( $use_local_player ) {
+			self::ensure_local_player_assets();
+		}
+
 		$extra_class = sanitize_html_class( $atts['class'] );
 		$grid_style  = sprintf(
 			'--nahnu-cols:%1$d;--nahnu-cols-tablet:%2$d;--nahnu-cols-mobile:%3$d;',
@@ -344,9 +619,16 @@ class Nahnu_Video_Render {
 		ob_start();
 		?>
 		<div class="nahnu-video-playlist <?php echo esc_attr( $extra_class ); ?>">
+			<?php if ( $use_local_player ) : ?>
+				<?php $main_options = self::local_player_options( $current, self::playlist_embed_params( $current, false ) ); ?>
+				<div class="nahnu-video-wrap nahnu-playlist-player nahnu-local-player" style="position:relative;aspect-ratio:16/9;width:100%;" data-nahnu-player="<?php echo esc_attr( wp_json_encode( $main_options ) ); ?>" data-error-text="<?php esc_attr_e( 'This video could not be played.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>">
+					<?php self::local_video_tag( $main_options ); ?>
+				</div>
+			<?php else : ?>
 			<div class="nahnu-video-wrap nahnu-playlist-player" style="position:relative;aspect-ratio:16/9;width:100%;">
 				<iframe class="nahnu-playlist-iframe" src="<?php echo esc_url( self::playlist_iframe_src( $current ) ); ?>" style="border:none;position:absolute;top:0;inset-inline-start:0;height:100%;width:100%;" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;" allowfullscreen></iframe>
 			</div>
+			<?php endif; ?>
 
 			<?php if ( $current['title'] ) : ?>
 				<div class="nahnu-playlist-now-playing"><?php echo esc_html( $current['title'] ); ?></div>
@@ -357,12 +639,16 @@ class Nahnu_Video_Render {
 					<button
 						type="button"
 						class="nahnu-playlist-item<?php echo ( 0 === $index ) ? ' is-active' : ''; ?>"
+						<?php if ( $use_local_player ) : ?>
+						data-nahnu-player="<?php echo esc_attr( wp_json_encode( self::local_player_options( $video, self::playlist_embed_params( $video, true ) ) ) ); ?>"
+						<?php else : ?>
 						data-iframe-src="<?php echo esc_url( self::playlist_iframe_src( $video, true ) ); ?>"
+						<?php endif; ?>
 						data-title="<?php echo esc_attr( $video['title'] ); ?>"
 					>
 						<span class="nahnu-video-wrap" style="position:relative;aspect-ratio:16/9;width:100%;display:block;">
 							<?php if ( $video['thumbnail'] ) : ?>
-								<img class="nahnu-playlist-thumb" src="<?php echo esc_url( $video['thumbnail'] ); ?>" alt="">
+								<img class="nahnu-playlist-thumb" src="<?php echo esc_url( self::thumbnail_src( $video ) ); ?>" alt=""<?php if ( ! self::is_editor_preview() ) : ?> loading="lazy"<?php endif; ?>>
 							<?php endif; ?>
 							<?php if ( $video['duration'] ) : ?>
 								<span class="nahnu-playlist-duration"><?php echo esc_html( self::format_duration( $video['duration'] ) ); ?></span>
@@ -408,6 +694,34 @@ class Nahnu_Video_Render {
 	 * @return string
 	 */
 	private static function playlist_iframe_src( array $video, $force_autoplay = false ) {
+		$params = self::playlist_embed_params( $video, $force_autoplay );
+
+		return add_query_arg(
+			array(
+				'autoplay'         => $params['autoplay'] ? 'true' : 'false',
+				'loop'             => $params['loop'] ? 'true' : 'false',
+				'muted'            => $params['muted'] ? 'true' : 'false',
+				'preload'          => $params['preload'] ? 'true' : 'false',
+				'responsive'       => $params['responsive'] ? 'true' : 'false',
+				'chromecast'       => $params['chromecast'] ? 'true' : 'false',
+				'disableAirplay'   => $params['disable_airplay'] ? 'true' : 'false',
+				'showSpeed'        => $params['show_speed'] ? 'true' : 'false',
+				'rememberPosition' => $params['remember_position'] ? 'true' : 'false',
+				'compactControls'  => $params['compact_controls'] ? 'true' : 'false',
+			),
+			$video['iframe']
+		);
+	}
+
+	/**
+	 * The resolved playback params for one playlist item, shared by the
+	 * iframe URL and the Nahnu Player options.
+	 *
+	 * @param array $video
+	 * @param bool  $force_autoplay
+	 * @return array
+	 */
+	private static function playlist_embed_params( array $video, $force_autoplay = false ) {
 		$settings = Nahnu_Video_Settings::get_all();
 
 		$preload_override = ( ! empty( $video['post_id'] ) ) ? get_post_meta( $video['post_id'], '_nahnu_video_preload_override', true ) : '';
@@ -431,21 +745,7 @@ class Nahnu_Video_Render {
 			array( 'context' => 'playlist' )
 		);
 
-		return add_query_arg(
-			array(
-				'autoplay'         => $params['autoplay'] ? 'true' : 'false',
-				'loop'             => $params['loop'] ? 'true' : 'false',
-				'muted'            => $params['muted'] ? 'true' : 'false',
-				'preload'          => $params['preload'] ? 'true' : 'false',
-				'responsive'       => $params['responsive'] ? 'true' : 'false',
-				'chromecast'       => $params['chromecast'] ? 'true' : 'false',
-				'disableAirplay'   => $params['disable_airplay'] ? 'true' : 'false',
-				'showSpeed'        => $params['show_speed'] ? 'true' : 'false',
-				'rememberPosition' => $params['remember_position'] ? 'true' : 'false',
-				'compactControls'  => $params['compact_controls'] ? 'true' : 'false',
-			),
-			$video['iframe']
-		);
+		return $params;
 	}
 
 	/**
@@ -600,6 +900,12 @@ class Nahnu_Video_Render {
 			$wrapper_classes[] = sanitize_html_class( $atts['class'] );
 		}
 
+		$use_local_player = ( 'nahnu' === self::player_mode( $atts ) ) && ! empty( $video['hls'] );
+		$local_options    = $use_local_player ? self::local_player_options( $video, $params ) : array();
+		if ( $use_local_player ) {
+			self::ensure_local_player_assets();
+		}
+
 		// Both a real preview clip (preview_hq is generated for every
 		// processed video, but resolve_video() still returns '' for
 		// one that isn't found/synced) and a thumbnail to show before
@@ -607,6 +913,7 @@ class Nahnu_Video_Render {
 		// on, otherwise there's nothing to show but a blank card, so
 		// this falls back to the plain-iframe-immediately behavior.
 		$show_hover_preview = (bool) $settings['hover_preview']
+			&& ! ( $use_local_player && self::is_editor_preview() ) // In the editor, the Nahnu Player itself is shown, ready to play.
 			&& ! empty( $video['thumbnail'] )
 			&& ( ! empty( $video['preview_hq_webm'] ) || ! empty( $video['preview_hq_mp4'] ) );
 
@@ -616,14 +923,19 @@ class Nahnu_Video_Render {
 
 		ob_start();
 		?>
-		<div class="<?php echo esc_attr( implode( ' ', $wrapper_classes ) ); ?>" style="position:relative;aspect-ratio:16/9;width:100%;"
-			<?php if ( $show_hover_preview ) : ?>
+		<div class="<?php echo esc_attr( implode( ' ', $wrapper_classes ) ); ?><?php echo ( $use_local_player && ! $show_hover_preview ) ? ' nahnu-local-player' : ''; ?><?php echo ( $use_local_player && $show_hover_preview ) ? ' nahnu-local-player-card' : ''; ?>" style="position:relative;aspect-ratio:16/9;width:100%;"
+			<?php if ( $use_local_player ) : ?>
+				data-nahnu-player="<?php echo esc_attr( wp_json_encode( $local_options ) ); ?>"
+				data-error-text="<?php esc_attr_e( 'This video could not be played.', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>"
+			<?php endif; ?>
+			<?php if ( $show_hover_preview && ! $use_local_player ) : ?>
 				data-iframe-src="<?php echo esc_url( $iframe_src_on_click ); ?>"
 				data-iframe-allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
 			<?php endif; ?>
 		>
 			<?php if ( $show_hover_preview ) : ?>
-				<img class="nahnu-video-hover-cover" src="<?php echo esc_url( $video['thumbnail'] ); ?>" alt="" loading="lazy">
+				<img class="nahnu-video-hover-cover" src="<?php echo esc_url( self::thumbnail_src( $video ) ); ?>" alt=""<?php if ( ! self::is_editor_preview() ) : ?> loading="lazy"<?php endif; ?>>
+				<?php if ( ! self::is_editor_preview() ) : ?>
 				<video class="nahnu-video-hover-preview" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1">
 					<?php if ( ! empty( $video['preview_hq_webm'] ) ) : ?>
 						<source src="<?php echo esc_url( $video['preview_hq_webm'] ); ?>" type="video/webm">
@@ -632,10 +944,17 @@ class Nahnu_Video_Render {
 						<source src="<?php echo esc_url( $video['preview_hq_mp4'] ); ?>" type="video/mp4">
 					<?php endif; ?>
 				</video>
+				<?php endif; ?>
 				<button type="button" class="nahnu-video-hover-play" aria-label="<?php esc_attr_e( 'Play video', 'nahnu-video-for-bunny-stream-bunny-net' ); ?>">
-					<svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M6 4l14 8-14 8V4z"/></svg>
+					<?php if ( $use_local_player ) : ?>
+						<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M15.562 8.1 3.87.225C3.052-.337 2 .225 2 1.125v15.75c0 .9 1.052 1.462 1.87.9L15.563 9.9c.584-.45.584-1.35 0-1.8"/></svg>
+					<?php else : ?>
+						<svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M6 4l14 8-14 8V4z"/></svg>
+					<?php endif; ?>
 				</button>
 
+			<?php elseif ( $use_local_player ) : ?>
+				<?php self::local_video_tag( $local_options ); ?>
 			<?php else : ?>
 				<iframe src="<?php echo esc_url( $iframe_src ); ?>" loading="lazy" style="border:none;position:absolute;top:0;inset-inline-start:0;height:100%;width:100%;" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;" allowfullscreen></iframe>
 			<?php endif; ?>

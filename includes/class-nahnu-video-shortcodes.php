@@ -42,6 +42,7 @@ class Nahnu_Video_Shortcodes {
 				'autoplay'       => '',
 				'preload'        => '',
 				'class'          => '',
+				'player'         => '',
 			),
 			$atts,
 			'bunny_video'
@@ -62,6 +63,7 @@ class Nahnu_Video_Shortcodes {
 			'autoplay'       => self::parse_optional_bool( $atts['autoplay'] ),
 			'preload'        => self::parse_optional_bool( $atts['preload'] ),
 			'class'          => $atts['class'],
+			'player'         => $atts['player'],
 		);
 
 		return Nahnu_Video_Render::render_video( $render_args );
@@ -87,6 +89,7 @@ class Nahnu_Video_Shortcodes {
 				'orderby'        => 'date',
 				'order'          => 'DESC',
 				'class'          => '',
+				'player'         => '',
 			),
 			$atts,
 			'bunny_grid'
@@ -100,6 +103,7 @@ class Nahnu_Video_Shortcodes {
 			'orderby'  => $atts['orderby'],
 			'order'    => $atts['order'],
 			'class'    => $atts['class'],
+			'player'   => $atts['player'],
 		);
 
 		// Only pass columns through if explicitly set, leaving them out
@@ -143,6 +147,7 @@ class Nahnu_Video_Shortcodes {
 				'orderby'        => 'date',
 				'order'          => 'DESC',
 				'class'          => '',
+				'player'         => '',
 			),
 			$atts,
 			'bunny_playlist'
@@ -156,6 +161,7 @@ class Nahnu_Video_Shortcodes {
 			'orderby'  => $atts['orderby'],
 			'order'    => $atts['order'],
 			'class'    => $atts['class'],
+			'player'   => $atts['player'],
 		);
 
 		if ( '' !== $atts['columns'] ) {

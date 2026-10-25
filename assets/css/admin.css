@@ -344,3 +344,164 @@ html:has(.nahnu-video-settings) {
 		text-align: center;
 	}
 }
+
+/* Player Branding: color input + "Set" tick side by side. */
+.nahnu-field-color {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+.nahnu-field-color input[type="color"] {
+	width: 44px;
+	height: 32px;
+	padding: 2px;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	background: #fff;
+	cursor: pointer;
+}
+.nahnu-field-color input[type="color"]:disabled {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
+.nahnu-color-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 12px;
+	color: var(--nahnu-text-light);
+}
+.nahnu-field-color .description {
+	flex-basis: 100%;
+	margin-top: 0;
+}
+
+/* Player choice: two radio cards. Scoped under the settings page so
+   WordPress's own admin label/radio styles can't override them. */
+.nahnu-video-settings .nahnu-player-choice {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	width: auto;
+	margin: 0;
+	padding: 14px 16px;
+	border: 1px solid var(--nahnu-border-strong, #dcdcde);
+	border-radius: 10px;
+	background: #fff;
+	cursor: pointer;
+	font-weight: 400;
+	line-height: 1.5;
+	transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card:hover {
+	border-color: var(--nahnu-accent, #4a7c3f);
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card.is-checked,
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card:has(input:checked) {
+	border-color: var(--nahnu-accent, #4a7c3f);
+	background: var(--nahnu-accent-soft, #edf5ea);
+	box-shadow: 0 0 0 1px var(--nahnu-accent, #4a7c3f) inset;
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card:has(input:focus-visible) {
+	box-shadow: 0 0 0 1px var(--nahnu-accent, #4a7c3f) inset, 0 0 0 3px var(--nahnu-accent-soft, #edf5ea);
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card input[type="radio"] {
+	flex-shrink: 0;
+	margin: 3px 0 0;
+	accent-color: var(--nahnu-accent, #4a7c3f);
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card input[type="radio"]:checked {
+	border-color: var(--nahnu-accent, #4a7c3f);
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card input[type="radio"]:checked::before {
+	background-color: var(--nahnu-accent, #4a7c3f);
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card input[type="radio"]:focus {
+	border-color: var(--nahnu-accent, #4a7c3f);
+	box-shadow: none;
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card-text {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card-text strong {
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--nahnu-text, #1d2327);
+}
+.nahnu-video-settings .nahnu-player-choice .nahnu-radio-card-text span {
+	font-size: 12.5px;
+	line-height: 1.55;
+	color: var(--nahnu-text-light, #646970);
+}
+.nahnu-video-settings .nahnu-player-choice .description {
+	margin-top: 2px;
+}
+.nahnu-subheading {
+	margin: 22px 0 6px;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+/* "Recommended" tag + the "Why we kept the Bunny player" note. */
+.nahnu-video-settings .nahnu-player-choice .nahnu-badge {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 1px 7px;
+	border-radius: 999px;
+	background: var(--nahnu-accent, #4a7c3f);
+	color: #fff;
+	font-size: 10.5px;
+	font-style: normal;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	vertical-align: 1px;
+}
+.nahnu-video-settings .nahnu-player-note {
+	padding: 12px 14px;
+	border-radius: 10px;
+	background: #f6f7f7;
+	border: 1px solid #e6e7e8;
+	font-size: 12.5px;
+	line-height: 1.6;
+	color: var(--nahnu-text-light, #646970);
+}
+.nahnu-video-settings .nahnu-player-note strong {
+	display: block;
+	margin-bottom: 4px;
+	color: var(--nahnu-text, #1d2327);
+	font-size: 13px;
+}
+.nahnu-video-settings .nahnu-player-note ul {
+	margin: 0 0 6px 16px;
+	list-style: disc;
+}
+.nahnu-video-settings .nahnu-player-note li {
+	margin: 0 0 4px;
+}
+.nahnu-video-settings .nahnu-player-note p {
+	margin: 0;
+}
+
+/* Second toggle in the same row (Chromecast) + its note. */
+.nahnu-video-settings .nahnu-toggle-row-spaced {
+	margin-top: 10px;
+}
+.nahnu-video-settings .nahnu-cast-note {
+	margin-top: 12px;
+}
+
+.nahnu-video-settings .nahnu-diagnostics-note {
+	margin-top: 12px;
+}
+.nahnu-video-settings .nahnu-diagnostics-note p + p {
+	margin-top: 6px;
+}

@@ -6,23 +6,66 @@
 	"category": "media",
 	"icon": "playlist-video",
 	"description": "One live video player with a click-to-switch thumbnail grid below it, like a playlist.",
-	"keywords": [ "bunny", "stream", "video", "playlist", "nahnu" ],
+	"keywords": [
+		"bunny",
+		"stream",
+		"video",
+		"playlist",
+		"nahnu"
+	],
 	"textdomain": "nahnu-video-for-bunny-stream-bunny-net",
 	"attributes": {
-		"columns": { "type": "number", "default": 3 },
-		"columnsTablet": { "type": "number", "default": 2 },
-		"columnsMobile": { "type": "number", "default": 1 },
-		"pickMode": { "type": "string", "default": "filter" },
-		"videoIds": { "type": "string", "default": "" },
-		"category": { "type": "string", "default": "" },
-		"tag": { "type": "string", "default": "" },
-		"count": { "type": "number", "default": 9 },
-		"orderby": { "type": "string", "default": "date" },
-		"order": { "type": "string", "default": "DESC" }
+		"columns": {
+			"type": "number",
+			"default": 3
+		},
+		"columnsTablet": {
+			"type": "number",
+			"default": 2
+		},
+		"columnsMobile": {
+			"type": "number",
+			"default": 1
+		},
+		"pickMode": {
+			"type": "string",
+			"default": "filter"
+		},
+		"videoIds": {
+			"type": "string",
+			"default": ""
+		},
+		"category": {
+			"type": "string",
+			"default": ""
+		},
+		"tag": {
+			"type": "string",
+			"default": ""
+		},
+		"count": {
+			"type": "number",
+			"default": 9
+		},
+		"orderby": {
+			"type": "string",
+			"default": "date"
+		},
+		"order": {
+			"type": "string",
+			"default": "DESC"
+		},
+		"player": {
+			"type": "string",
+			"default": ""
+		}
 	},
 	"supports": {
 		"html": false,
-		"align": [ "wide", "full" ]
+		"align": [
+			"wide",
+			"full"
+		]
 	},
 	"editorScript": "nahnu-video-blocks-editor",
 	"editorStyle": "nahnu-video-blocks-editor-style",

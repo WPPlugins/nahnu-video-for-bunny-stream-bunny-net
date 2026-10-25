@@ -158,7 +158,7 @@
 
 		var fieldIds = [
 			'gen-label', 'gen-label-position', 'gen-label-bg', 'gen-label-color',
-			'gen-note', 'gen-note-position', 'gen-autoplay', 'gen-preload',
+			'gen-note', 'gen-note-position', 'gen-autoplay', 'gen-preload', 'gen-player',
 		];
 		var update = debounce( updateVideoPreview, 300 );
 		fieldIds.forEach( function ( id ) {
@@ -189,7 +189,7 @@
 			parts.push( 'note="' + note + '"' );
 			parts.push( 'note_position="' + document.getElementById( 'gen-note-position' ).value + '"' );
 		}
-		[ 'gen-autoplay', 'gen-preload' ].forEach( function ( id ) {
+		[ 'gen-autoplay', 'gen-preload', 'gen-player' ].forEach( function ( id ) {
 			var attr = id.replace( 'gen-', '' ).replace( /-/g, '_' );
 			var val = document.getElementById( id ).value;
 			if ( val !== '' ) {
@@ -218,6 +218,7 @@
 			note_position: document.getElementById( 'gen-note-position' ).value,
 			autoplay: document.getElementById( 'gen-autoplay' ).value,
 			preload: document.getElementById( 'gen-preload' ).value,
+			player: document.getElementById( 'gen-player' ).value,
 		};
 		ajaxPreview( 'video', params, document.getElementById( 'nahnu-gen-video-preview' ) );
 	}

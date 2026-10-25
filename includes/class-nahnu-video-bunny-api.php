@@ -233,9 +233,11 @@ class Nahnu_Video_Bunny_API {
 	 *
 	 * @param string $video_guid
 	 * @param string $thumbnail_filename The actual filename Bunny is serving for this video's cover photo, if known. Defaults to Bunny's own default.
+	 * @param bool   $sign               Whether to sign the direct file URLs when a Token Authentication key is set. Pass false
+	 *                                   for a URL that will be stored (signed URLs expire, so they must only ever be built at render time).
 	 * @return array{thumbnail: string, preview: string, hls: string, iframe: string}
 	 */
-	public function get_cdn_urls( $video_guid, $thumbnail_filename = 'thumbnail.jpg' ) {
+	public function get_cdn_urls( $video_guid, $thumbnail_filename = 'thumbnail.jpg', $sign = true ) {
 		$zone_name = Nahnu_Video_Settings::normalize_pull_zone( Nahnu_Video_Settings::get( 'pull_zone' ) );
 		$hostname  = $zone_name . '.b-cdn.net';
 		// GUIDs are always plain UUIDs in practice, but this comes from
@@ -264,6 +266,10 @@ class Nahnu_Video_Bunny_API {
 			'preview_hq_webm' => "https://{$hostname}/{$guid}/preview_hq.webm",
 			'preview_hq_mp4'  => "https://{$hostname}/{$guid}/preview_hq.mp4",
 			'hls'             => "https://{$hostname}/{$guid}/playlist.m3u8",
+			// Caption files live next to the video: /{guid}/captions/{lang}.vtt
+			// (docs.bunny.net/docs/stream-video-storage-structure). Only the
+			// folder is built here; Nahnu_Video_Data adds the language.
+			'captions_base'   => "https://{$hostname}/{$guid}/captions/",
 			// player.mediadelivery.net is the current documented embed
 			// domain (docs.bunny.net/stream/storage-structure, confirmed
 			// directly rather than assumed from memory, the older
@@ -285,7 +291,9 @@ class Nahnu_Video_Bunny_API {
 		// itself through its own, separate Embed View Token mechanism,
 		// not this Pull Zone key). `iframe` is left alone for the same
 		// reason, it isn't a Pull Zone file URL at all.
-		$urls = self::sign_cdn_urls( $urls );
+		if ( $sign ) {
+			$urls = self::sign_cdn_urls( $urls );
+		}
 
 		/**
 		 * Filters the CDN URLs built for one video, the hook point for
@@ -298,6 +306,23 @@ class Nahnu_Video_Bunny_API {
 		 * @param string $library_id
 		 */
 		return apply_filters( 'nahnu_video_cdn_urls', $urls, $video_guid, $this->library_id );
+	}
+
+	/**
+	 * Signs one direct CDN file URL the same way sign_cdn_urls() does,
+	 * for files built outside get_cdn_urls() (caption .vtt files).
+	 * Returns the URL unchanged when no Token Authentication key is set.
+	 *
+	 * @param string $url
+	 * @return string
+	 */
+	public function sign_url( $url ) {
+		$security_key = Nahnu_Video_Settings::get( 'cdn_token_auth_key', '' );
+		if ( empty( $security_key ) || empty( $url ) ) {
+			return $url;
+		}
+		$expires = time() + (int) apply_filters( 'nahnu_video_cdn_token_expiry', DAY_IN_SECONDS );
+		return self::sign_one_url( $url, $security_key, $expires );
 	}
 
 	/**
@@ -326,21 +351,12 @@ class Nahnu_Video_Bunny_API {
 			return $urls;
 		}
 
-		// The block editor's live preview (Nahnu Video/Grid/Playlist)
-		// renders through WordPress's own REST block-renderer endpoint
-		// (ServerSideRender), a completely different request context
-		// from a real page view. Signed URLs there have caused
-		// persistent thumbnail-loading problems in the editor that
-		// don't reproduce on the actual front end, so the editor
-		// preview intentionally skips signing and always requests
-		// thumbnails unsigned. This only affects what the editor
-		// itself fetches for its own preview, never the real published
-		// page a visitor sees, which is still signed exactly as
-		// configured.
-		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-		if ( defined( 'REST_REQUEST' ) && REST_REQUEST && false !== strpos( $request_uri, 'block-renderer' ) ) {
-			return $urls;
-		}
+		// Signing happens in every context, including the block editor's
+		// REST-powered live preview. (1.0.0 and 1.0.1 skipped signing
+		// there as a workaround for editor thumbnails not loading, but a
+		// Pull Zone that enforces Token Authentication refuses unsigned
+		// URLs with a 403, so on exactly the sites that have this key
+		// set, that workaround guaranteed broken editor thumbnails.)
 
 		/**
 		 * Filters how many seconds a signed CDN URL stays valid for.

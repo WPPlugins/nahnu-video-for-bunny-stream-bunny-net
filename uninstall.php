@@ -17,6 +17,7 @@ require_once __DIR__ . '/includes/class-nahnu-video-post-type.php';
 require_once __DIR__ . '/includes/class-nahnu-video-sync.php';
 require_once __DIR__ . '/includes/class-nahnu-video-stats.php';
 require_once __DIR__ . '/includes/class-nahnu-video-integration.php';
+require_once __DIR__ . '/includes/class-nahnu-video-thumbnail-cache.php';
 
 // Always safe to do regardless of the opt-in setting below: clear the
 // cron events so nothing keeps firing for a plugin that no longer
@@ -80,6 +81,9 @@ foreach ( array( Nahnu_Video_Post_Type::TAX_CATEGORY, Nahnu_Video_Post_Type::TAX
 }
 
 delete_option( 'nahnu_video_settings' );
+
+// The editor's locally cached thumbnail copies (wp-content/uploads/nahnu-video-thumbs).
+Nahnu_Video_Thumbnail_Cache::clear_all();
 
 // No manual multisite loop here: when this plugin is network-activated,
 // WordPress core already calls this same uninstall.php once per site,

@@ -26,21 +26,33 @@
 			return;
 		}
 
-		var iframe = playlist.querySelector( '.nahnu-playlist-iframe' );
-		var src = item.dataset.iframeSrc;
-		if ( ! iframe || ! src ) {
-			return;
-		}
+		var localWrap = playlist.querySelector( '.nahnu-playlist-player.nahnu-local-player' );
+		if ( localWrap && item.dataset.nahnuPlayer && window.NahnuPlayer ) {
+			// Nahnu Player mode: switch the on-page player to the clicked video.
+			var opts;
+			try {
+				opts = JSON.parse( item.dataset.nahnuPlayer );
+			} catch ( err ) {
+				return;
+			}
+			window.NahnuPlayer.load( localWrap, opts );
+		} else {
+			var iframe = playlist.querySelector( '.nahnu-playlist-iframe' );
+			var src = item.dataset.iframeSrc;
+			if ( ! iframe || ! src ) {
+				return;
+			}
 
-		// Bunny's own Player.js docs warn that reusing an identical src
-		// can cause player state inconsistencies, and recommend
-		// appending a unique value per load. Without this, clicking
-		// back to a video that's already loaded (A, then B, then A
-		// again) sets iframe.src to the exact same string it already
-		// has, a no-op in every browser, so nothing would actually
-		// reload.
-		var separator = src.indexOf( '?' ) === -1 ? '?' : '&';
-		iframe.src = src + separator + '_t=' + Date.now();
+			// Bunny's own Player.js docs warn that reusing an identical src
+			// can cause player state inconsistencies, and recommend
+			// appending a unique value per load. Without this, clicking
+			// back to a video that's already loaded (A, then B, then A
+			// again) sets iframe.src to the exact same string it already
+			// has, a no-op in every browser, so nothing would actually
+			// reload.
+			var separator = src.indexOf( '?' ) === -1 ? '?' : '&';
+			iframe.src = src + separator + '_t=' + Date.now();
+		}
 
 		playlist.querySelectorAll( '.nahnu-playlist-item' ).forEach( function ( el ) {
 			el.classList.toggle( 'is-active', el === item );

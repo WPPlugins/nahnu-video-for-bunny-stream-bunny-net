@@ -4,7 +4,7 @@ Tags: video, bunny stream, video gallery, block editor, video shortcode
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,8 @@ Nahnu Video connects your WordPress site to your [Bunny Stream](https://bunny.ne
 * A Video Control admin screen: thumbnails, live search, one-click shortcode copy, and category/tag editing.
 * A dedicated Shortcode Generator page: pick a video (or videos, for a grid or playlist), set every option, live preview, copy.
 * Autoplay, loop, muted, and preload are real site-wide settings, overridable per embed. Bunny's own player handles everything else natively.
+* Two players: the Nahnu Player (the default), rendered on your page from the same HLS stream and built on Plyr and hls.js like Bunny's player, with your brand colors; or Bunny's own iframe embed. Choose per site, per shortcode, or per block.
+* Player Branding: your key color, control color and caption colors apply to the Nahnu Player instantly.
 * An optional Bunny webhook, so new uploads, finished encodes and changes show up within seconds instead of at the next sync.
 * A developer integration API: other plugins that upload videos to Bunny Stream (an offload plugin, an upload form, a course builder) can import, refresh, or remove one video by its GUID right away. See "For Developers" below.
 
@@ -51,6 +53,10 @@ A responsive grid of everything tagged "tutorials", 3 columns wide:
 A playlist: one main player, with a click-to-switch grid of every video in the "webinars" category below it:
 
 `[bunny_playlist category="webinars"]`
+
+Videos play in the Nahnu Player by default. To use Bunny's own iframe player for one embed instead, add `player="bunny"`:
+
+`[bunny_video id="128" player="bunny"]`
 
 Prefer the block editor? Type `/nahnu` or `/bunny` while writing a post to find "Nahnu Video", "Nahnu Video Grid", and "Nahnu Video Playlist", each with a searchable picker and a live preview, no attributes to remember. Don't want to hand-type shortcode attributes either way? **Nahnu Video → Shortcode Generator** builds the exact shortcode for you with a live preview and a one-click copy button.
 
@@ -92,6 +98,38 @@ The next full sync moves its WordPress post to the Trash, so it stops showing up
 
 No, it's optional. Without it, scheduled sync (or Sync Now) still picks everything up. With it, Bunny tells WordPress about new uploads, finished encodes and changes right away. Copy the URL from **Nahnu Video → Settings → Bunny Webhook** and paste it into Bunny under Stream → your library → API → Webhook URL. The URL contains a secret key, so treat it like a password; you can create a new one at any time.
 
+= What is the Nahnu Player, and why is it the default? =
+
+Bunny's embed is an iframe from Bunny's servers, so nothing on your site can change how it looks. The Nahnu Player is this plugin's own player, rendered on your page from the same HLS stream your videos already have, and built on Plyr and hls.js, the same two libraries Bunny's player is built on. Because its controls are part of your page, your brand colors apply to it instantly, with no Bunny API involved. It has quality selection, speed, captions (from the captions you've added in Bunny), picture-in-picture, AirPlay and fullscreen. It's the default. We kept Bunny's player as an option, under **Settings → Player** or per embed with `player="bunny"`, for three reasons: Bunny counts views through its own player, so plays in the Nahnu Player may not show in Bunny's statistics or this plugin's Stats column; the Nahnu Player loads the stream directly, so it can't play from a Pull Zone that blocks direct file access or enforces Token Authentication on every file; and anything set in Bunny's own player settings (watermark, custom controls, heatmap) only exists in Bunny's player. Chromecast works in both (see the next question).
+
+= Does the Nahnu Player support Chromecast? =
+
+Yes, as an option you turn on: **Nahnu Video → Settings → Player → Chromecast → "Nahnu Player: add a Chromecast button"**. It's off by default, for one reason: casting needs Google's Cast script, and Google only allows that script to be loaded from Google's own server (`www.gstatic.com`), so it can't be bundled with this plugin the way the player itself is.
+
+What happens when it's on:
+
+* On pages with a Nahnu Player, visitors' browsers download Google's Cast script from `www.gstatic.com`. Like any file loaded from another site, that means Google receives the visitor's IP address and browser details, under Google's own privacy policy. Nothing is sent from your server, and nothing is loaded when the setting is off.
+* The script is only loaded where casting can work: Chrome and Edge on computers and Android. Safari and every iPhone/iPad browser never load it; they cast with AirPlay instead, which the Nahnu Player always supports.
+* A Cast button appears in the player's control bar only when a Chromecast or Google TV is found on the visitor's network.
+* Clicking it sends the video's stream address, title, poster and captions to the TV, which then plays the video straight from your Bunny Pull Zone through Google's standard media receiver. Playback continues from where the visitor was. While casting, the player shows which device is playing, with Play/pause and Stop buttons, and Stop continues on the page from where the TV left off. In a playlist, picking another video while casting sends that one to the TV.
+* Because the TV fetches the video itself, your Pull Zone has to allow cross-site requests (CORS) and must not require Token Authentication on the video stream. The Nahnu Player itself already needs the same CORS access in the browser, so if it plays on your site, that part is already in place. If a video can't be cast, the player says so.
+
+Bunny's own player has its own, separate Chromecast setting (also under Settings → Player); that one never involves this plugin or Google's script.
+
+= Can I change the player's colors? =
+
+Yes, for the Nahnu Player. Under **Nahnu Video → Settings → Player Branding** set the key (accent) color, the controls color and the caption text/background colors; they apply as soon as you save. Bunny's own iframe player can't be styled from your site, so its colors are set in your Bunny dashboard (Stream → your library → Player).
+
+= Thumbnails don't load in the block editor preview. What now? =
+
+As of 1.0.2 the block editor's preview self-hosts its thumbnails and never loads them from a public URL. When the editor needs a thumbnail, WordPress downloads it from Bunny once on the server (sending your site as the referrer, like a normal page view, and signed with your Token Authentication key if you set one), keeps a small copy in `wp-content/uploads/nahnu-video-thumbs/`, and sends it to the editor itself through an admin-only address. Pull Zone referrer/hotlink rules, CDN or offload plugins that rewrite uploads URLs, and the editor's own frame can't get in the way. If Bunny refuses the download, the preview shows a dark image saying what Bunny answered (for example "HTTP 403"), which points straight at the Pull Zone's security settings. The copies are refreshed when a cover photo changes in Bunny and once a week otherwise, and are removed if you delete the plugin with "delete all data" on. If a thumbnail still doesn't show in the editor, turn on **Settings → Block Editor → Preview diagnostics**: the block then shows a notice listing each image's state and URL, which is what to send us. It's off by default and meant for debugging only. The block editor's live preview has been the one part of this plugin that's been hard to make fully reliable, while the published page your visitors see has always worked well, so most sites never need it.
+
+
+= How do Nahnu Video blocks look in the block editor? =
+
+The editor preview is there so you can see what your page will look like while you build it (thumbnail, size, layout, labels, grid columns, the playlist), not to watch your videos; use the published page or Preview for that. Blocks preview with the Nahnu Player, whichever player the block itself is set to, because its thumbnails are served by your own site and show reliably inside the editor. Videos never start on their own while you edit, and Chromecast is never loaded in the editor. The published page always uses the player you chose (Settings → Player, or the block's Player option).
+
+If you need to see Bunny's own player in the editor, for example while debugging, turn on **Settings → Block Editor → "Use Bunny's player in the editor preview"**. We keep it as an option for debugging and for when we're working on the plugin, but it's best left off.
 = Does deleting the plugin delete my videos? =
 
 Not from Bunny. Your Bunny Stream library is never modified by this plugin, in either direction. By default, deleting the plugin also leaves your synced WordPress data (videos, categories, tags, settings) untouched. There's an opt-in "delete all data on uninstall" toggle under Settings → Advanced if you want a clean removal.
@@ -110,6 +148,8 @@ This plugin connects your WordPress site to [Bunny.net](https://bunny.net/)'s St
 * When you click **Sync Now** (or an automatic sync runs, if enabled), your Library ID and API Key are sent to Bunny's API to retrieve your video list (titles, durations, thumbnails, view counts, and Bunny's internal video IDs), which is then stored in your WordPress database.
 * If you enable watch-time Statistics, refreshing stats sends your Library ID, API Key, and a specific video's ID to Bunny's statistics API to retrieve view/watch-time data.
 * When another plugin on your site uses this plugin's integration API to import or refresh a specific video (for example right after it uploads that video to Bunny), your Library ID, API Key, and that video's ID are sent to Bunny's API to fetch that one video's details. While the video is still encoding, the same request is repeated a few times over the following hour until it's ready.
+* For the block editor's preview, your server downloads each video's thumbnail from your Pull Zone once, when an editor first needs it (sending your site's address as the referrer, and using the Token Authentication key if you set one), and keeps a small copy in `wp-content/uploads/nahnu-video-thumbs/`. Only signed-in editors are served these copies.
+* With the Nahnu Player, a visitor's browser loads the HLS stream, captions and thumbnail directly from your `*.b-cdn.net` Pull Zone, the same as Bunny's player does; the player itself (Plyr and hls.js, bundled with this plugin) is served from your own site, never from a third-party CDN.
 * If you add this plugin's webhook URL in your Bunny dashboard, Bunny sends a small notification to your site (the library ID, the video's ID, and a status number) whenever a video changes. Your site then fetches that video's details from Bunny's API as above. Nothing is sent to Bunny by setting this up; you add the URL in Bunny yourself, and can remove it there at any time.
 * None of the above happens unless you've entered credentials and explicitly triggered the action (or turned on auto-sync, set up the webhook, or installed a plugin that uses the integration API yourself). This plugin never sends your site's content, user data, or visitor data to Bunny.
 
@@ -121,6 +161,14 @@ Bunny.net's own terms and privacy policy govern how they handle this data:
 
 * [Bunny.net Terms of Service](https://bunny.net/tos/)
 * [Bunny.net Privacy & Data Policy](https://bunny.net/privacy/)
+
+**Google Cast (optional, off by default)**
+
+Only if you turn on **Settings → Player → "Nahnu Player: add a Chromecast button"**: on pages with a Nahnu Player, visitors' browsers (Chrome and Edge on computers and Android only) load Google's Cast sender script from `https://www.gstatic.com/cv/js/sender/v1/cast_sender.js`. Google requires this script to be loaded from its own server, so it can't be bundled with the plugin. Loading it sends the visitor's IP address and standard browser request data to Google. When a visitor chooses to cast, their browser sends the video's stream URL, title, poster image URL and caption URLs to their own Cast device, which then loads the video directly from your Bunny Pull Zone. Your server sends nothing to Google. With the setting off (the default), nothing is loaded from Google.
+
+* [Google Cast SDK Additional Developer Terms of Service](https://developers.google.com/cast/docs/terms)
+* [Google Privacy Policy](https://policies.google.com/privacy)
+* [Google Terms of Service](https://policies.google.com/terms)
 
 == For Developers ==
 
@@ -179,6 +227,11 @@ When you pass `library_id` in `$args`, any GUID from a different library is refu
 * `nahnu_video_remove_missing_on_sync( $enabled )`: return false to keep videos that no longer exist in Bunny.
 * `nahnu_video_refresh_retry_delays( $delays, $guid )`: seconds between "still encoding?" checks. An empty array turns them off.
 * `nahnu_video_webhook_imports_new( $import, $guid )`: return false so the webhook only refreshes existing videos.
+* `nahnu_video_player_mode( $mode, $atts )`: force 'nahnu' or 'bunny' for an embed.
+* `nahnu_video_local_player_options( $options, $video )`: change what one Nahnu Player receives (HLS URL, poster, captions, playback flags).
+* `nahnu_video_cast_sdk_url( $url )`: change where Google's Cast script is loaded from (when Chromecast is on).
+* `nahnu_video_editor_local_thumbnails( $enabled )`: return false to make the editor preview load thumbnails from the CDN again.
+* `nahnu_video_is_editor_preview( $is_preview )`: whether a render is treated as a block editor preview (no lazy-loading, no hover video).
 * `nahnu_video_html( $html, $video, $atts )`: change the final embed HTML for a video.
 * Also: `nahnu_video_render_args`, `nahnu_video_grid_render_args`, `nahnu_video_grid_html`, `nahnu_video_embed_params`, `nahnu_video_cdn_urls`, `nahnu_video_query_args`, `nahnu_video_stats`, `nahnu_video_can_edit_terms`, `nahnu_video_default_settings`.
 
@@ -193,12 +246,15 @@ When you pass `library_id` in `$args`, any GUID from a different library is refu
 
 == Known Limitations ==
 
-* If Hover Preview is turned on, thumbnails may not load in the block editor's live preview for the Nahnu Video / Nahnu Video Grid blocks.
-* The Nahnu Video Playlist block's thumbnail grid may not load thumbnails in the block editor's live preview.
+* Block editor previews: in 1.0.0 and 1.0.1, thumbnails in the Nahnu Video / Grid (with Hover Preview on) and Playlist blocks could fail to load in the editor's live preview. From 1.0.2 the preview uses local copies of the thumbnails instead of the CDN (see the FAQ), and an optional diagnostics notice (Settings → Block Editor) shows exactly why if one still fails. The published page was never affected.
+* It needs direct access to the HLS stream, so Pull Zones with "Block Direct URL File Access" or Token Authentication on every path need the Bunny player. Bunny's view counts come from Bunny's player, so Nahnu Player plays may not be counted. Chromecast in the Nahnu Player is an opt-in setting because it loads Google's Cast script (see the FAQ).
 
-Both of these are editor-preview issues only, what visitors actually see on the published page is unaffected. This is a free plugin maintained in our spare time, and this particular editor-preview quirk needs more time to track down properly than we've been able to give it so far. It's also our first time building real block editor integration ourselves, we normally just build with shortcodes, so there's a real learning curve on our end with how the block editor's preview machinery works internally. We're not too worried about it precisely because the front end works correctly; we'll keep chipping away at the editor preview itself in a future update.
+This is a free plugin maintained in our spare time, and the block editor is still newer ground for us than shortcodes. The front end has always worked well, so we're not worried about it; if you'd like to help with the editor preview, turn on Settings → Block Editor → Preview diagnostics and send us what the notice shows.
 
 == Upgrade Notice ==
+
+= 1.0.2 =
+Videos now play in the Nahnu Player by default (an on-page player with your brand colors). If you rely on Bunny's view statistics or a Pull Zone that blocks direct file access, switch back to the Bunny player under Settings → Player. Also fixes block editor thumbnail previews. After updating, click Sync Now once.
 
 = 1.0.1 =
 Adds a developer integration API and an optional Bunny webhook. Sync Now now moves videos you deleted in Bunny to the Trash (restorable).
@@ -210,6 +266,19 @@ Adds a developer integration API and an optional Bunny webhook. Sync Now now mov
 3. Videos screen: thumbnails, live search, shortcodes, and inline tagging.
 
 == Changelog ==
+
+= 1.0.2 =
+* New: the Nahnu Player. An optional player rendered on your page from the HLS stream, built on Plyr and hls.js (both bundled), with quality selection, speed, captions, picture-in-picture, AirPlay and fullscreen. It is the default player for new and existing sites; switch back under Settings → Player, with `player="bunny"` on any shortcode, or with the Player option in each block. Bunny's iframe player itself is unchanged.
+* New: Player Branding (Settings → Player Branding). Key color, controls color and caption colors for the Nahnu Player, applied as CSS on save.
+* New: the block editor preview self-hosts its thumbnails: downloaded once by your server (with your site as the referrer), stored in wp-content/uploads/nahnu-video-thumbs, and served to the editor through an admin-only address, so Pull Zone rules and URL-rewriting plugins can't block them. If Bunny refuses one, the preview shows what Bunny answered.
+* New: captions added in Bunny are synced and offered in the Nahnu Player.
+* New: optional Chromecast in the Nahnu Player (Settings → Player, off by default because it loads Google's Cast script from Google's server). Sends the stream, poster and captions to the TV and continues on the page when casting stops.
+* Fixed: on sites with a Token Authentication key, the block editor's video picker showed broken thumbnails a day after the last sync, because the sync stored an already-signed (expiring) thumbnail URL. Thumbnails are now signed when shown, never when stored. Run Sync Now once after updating.
+* Fixed: on sites with a Token Authentication key, the block editor's live preview requested thumbnails unsigned, which a token-protected Pull Zone refuses. Previews are now signed like the front end.
+* Improved: block editor previews no longer lazy-load thumbnails or include the hover-preview video element.
+* New: Nahnu Video, Grid and Playlist blocks preview in the block editor with the Nahnu Player and self-hosted thumbnails, so the editor reliably shows what the page will look like (it's for layout, not for watching). Settings → Block Editor can switch the preview to Bunny's player for debugging. The published page is unaffected.
+* New: Settings → Block Editor → Preview diagnostics (off by default). For debugging only: shows a notice in the block editor listing any thumbnail that can't be shown, with its state and URL.
+* New: `nahnu_video_player_mode`, `nahnu_video_local_player_options`, `nahnu_video_cast_sdk_url`, `nahnu_video_editor_local_thumbnails` and `nahnu_video_is_editor_preview` filters.
 
 = 1.0.1 =
 * New: developer integration API for plugins that upload videos to Bunny Stream. Import, refresh, or remove one video by its GUID with `nahnu_video_import()`, `nahnu_video_refresh()`, `nahnu_video_remove()` or the matching actions, plus look-up functions by GUID, post ID, or Media Library attachment. See "For Developers".

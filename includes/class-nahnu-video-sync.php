@@ -27,6 +27,7 @@ class Nahnu_Video_Sync {
 	const META_THUMBNAIL_FILENAME = '_nahnu_video_thumbnail_filename';
 	const META_VIEWS              = '_nahnu_video_views';
 	const META_STATUS             = '_nahnu_video_bunny_status'; // Bunny's own encoding status (e.g. "finished").
+	const META_CAPTIONS           = '_nahnu_video_captions';      // JSON list of {srclang, label} from Bunny, for the Nahnu Player's <track>s.
 	const META_SOURCE             = '_nahnu_video_source';        // Who imported it via the integration API, e.g. "wp-media-cloud".
 	const META_ATTACHMENT_ID      = '_nahnu_video_attachment_id'; // Media Library attachment the video came from, if any.
 
@@ -448,6 +449,21 @@ class Nahnu_Video_Sync {
 		update_post_meta( $post_id, self::META_VIEWS, isset( $bunny_video['views'] ) ? (int) $bunny_video['views'] : 0 );
 		update_post_meta( $post_id, self::META_STATUS, isset( $bunny_video['status'] ) ? sanitize_text_field( (string) $bunny_video['status'] ) : '' );
 
+		$captions = array();
+		if ( ! empty( $bunny_video['captions'] ) && is_array( $bunny_video['captions'] ) ) {
+			foreach ( $bunny_video['captions'] as $caption ) {
+				$srclang = isset( $caption['srclang'] ) ? sanitize_key( str_replace( '_', '-', (string) $caption['srclang'] ) ) : '';
+				if ( '' === $srclang ) {
+					continue;
+				}
+				$captions[] = array(
+					'srclang' => $srclang,
+					'label'   => isset( $caption['label'] ) ? sanitize_text_field( (string) $caption['label'] ) : strtoupper( $srclang ),
+				);
+			}
+		}
+		update_post_meta( $post_id, self::META_CAPTIONS, wp_json_encode( $captions ) );
+
 		// Only written when a caller says where the video came from, so a
 		// plain sync never wipes the source another plugin recorded.
 		if ( '' !== $args['source'] ) {
@@ -466,10 +482,19 @@ class Nahnu_Video_Sync {
 		$thumbnail_filename = isset( $bunny_video['thumbnailFileName'] ) && $bunny_video['thumbnailFileName']
 			? sanitize_file_name( $bunny_video['thumbnailFileName'] )
 			: 'thumbnail.jpg';
+		$previous_thumbnail_filename = get_post_meta( $post_id, self::META_THUMBNAIL_FILENAME, true );
+		if ( $previous_thumbnail_filename && $previous_thumbnail_filename !== $thumbnail_filename ) {
+			Nahnu_Video_Thumbnail_Cache::forget( $guid ); // New cover photo in Bunny: drop the editor's cached copy.
+		}
 		update_post_meta( $post_id, self::META_THUMBNAIL_FILENAME, $thumbnail_filename );
 
+		// Stored UNSIGNED on purpose. A signed URL carries an expiry, so
+		// storing one means every place that reads this meta (the block
+		// editor's video picker, the REST meta) breaks a day after the
+		// last sync on token-protected Pull Zones. Anything that shows
+		// this thumbnail signs it at display time instead.
 		$api  = new Nahnu_Video_Bunny_API();
-		$urls = $api->get_cdn_urls( $guid, $thumbnail_filename );
+		$urls = $api->get_cdn_urls( $guid, $thumbnail_filename, false );
 		update_post_meta( $post_id, self::META_THUMB_URL, esc_url_raw( $urls['thumbnail'] ) );
 
 		/**

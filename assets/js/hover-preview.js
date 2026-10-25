@@ -64,6 +64,19 @@
 			return;
 		}
 
+		// Nahnu Player mode: the card becomes the on-page player instead
+		// of an iframe. The click is the play action, so autoplay is on.
+		if ( wrap.dataset.nahnuPlayer && window.NahnuPlayer ) {
+			wrap.querySelectorAll( '.nahnu-video-hover-cover, .nahnu-video-hover-preview, .nahnu-video-hover-play' ).forEach( function ( el ) {
+				el.remove();
+			} );
+			wrap.classList.remove( 'has-hover-preview' );
+			wrap.classList.remove( 'nahnu-local-player-card' );
+			wrap.classList.add( 'nahnu-local-player' );
+			window.NahnuPlayer.load( wrap, { autoplay: true } );
+			return;
+		}
+
 		var src = wrap.dataset.iframeSrc;
 		if ( ! src ) {
 			return;

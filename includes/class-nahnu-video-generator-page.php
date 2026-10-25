@@ -45,26 +45,26 @@ class Nahnu_Video_Generator_Page {
 		// Reuses Video Control's design system (.nahnu-vc-* classes) for
 		// visual consistency between the two custom admin pages, plus a
 		// small stylesheet of its own for the parts unique to this page.
-		wp_enqueue_style( 'nahnu-video-control', NAHNU_VIDEO_URL . 'assets/css/video-control.css', array(), NAHNU_VIDEO_VERSION );
-		wp_enqueue_style( 'nahnu-video-generator', NAHNU_VIDEO_URL . 'assets/css/generator.css', array( 'nahnu-video-control' ), NAHNU_VIDEO_VERSION );
+		wp_enqueue_style( 'nahnu-video-control', NAHNU_VIDEO_URL . 'assets/css/video-control.css', array(), nahnu_video_asset_version( 'assets/css/video-control.css' ) );
+		wp_enqueue_style( 'nahnu-video-generator', NAHNU_VIDEO_URL . 'assets/css/generator.css', array( 'nahnu-video-control' ), nahnu_video_asset_version( 'assets/css/generator.css' ) );
 
 		// The live preview renders real [bunny_video]/[bunny_grid] output,
 		// so it needs the actual front-end stylesheet to look right. No
 		// script is needed, the embed is a plain iframe with nothing
 		// layered on it.
-		wp_enqueue_style( 'nahnu-video-frontend', NAHNU_VIDEO_URL . 'assets/css/frontend.css', array(), NAHNU_VIDEO_VERSION );
+		wp_enqueue_style( 'nahnu-video-frontend', NAHNU_VIDEO_URL . 'assets/css/frontend.css', array(), nahnu_video_asset_version( 'assets/css/frontend.css' ) );
 
 		// The playlist preview is real [bunny_playlist] output too, so
 		// its thumbnail click-to-switch needs the same script the
 		// front end uses. render_video and render_grid's previews
 		// still need no script at all, plain iframes.
-		wp_enqueue_script( 'nahnu-video-playlist', NAHNU_VIDEO_URL . 'assets/js/playlist.js', array(), NAHNU_VIDEO_VERSION, true );
+		wp_enqueue_script( 'nahnu-video-playlist', NAHNU_VIDEO_URL . 'assets/js/playlist.js', array(), nahnu_video_asset_version( 'assets/js/playlist.js' ), true );
 
 		wp_enqueue_script(
 			'nahnu-video-generator',
 			NAHNU_VIDEO_URL . 'assets/js/generator.js',
 			array(),
-			NAHNU_VIDEO_VERSION,
+			nahnu_video_asset_version( 'assets/js/generator.js' ),
 			true
 		);
 
@@ -162,6 +162,7 @@ class Nahnu_Video_Generator_Page {
 			'autoplay'       => self::tri_state( $raw['autoplay'] ?? '' ),
 			'preload'        => self::tri_state( $raw['preload'] ?? '' ),
 			'class'          => '',
+			'player'         => isset( $raw['player'] ) ? sanitize_key( $raw['player'] ) : '',
 		);
 	}
 
@@ -333,6 +334,17 @@ class Nahnu_Video_Generator_Page {
 									<option value=""><?php esc_html_e( 'Site default', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></option>
 									<option value="1"><?php esc_html_e( 'On', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></option>
 									<option value="0"><?php esc_html_e( 'Off', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></option>
+								</select>
+							</div>
+						</div>
+
+						<div class="nahnu-gen-field-row">
+							<div class="nahnu-gen-field">
+								<label><?php esc_html_e( 'Player', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></label>
+								<select id="gen-player">
+									<option value=""><?php esc_html_e( 'Site default', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></option>
+									<option value="bunny"><?php esc_html_e( 'Bunny player (iframe)', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></option>
+									<option value="nahnu"><?php esc_html_e( 'Nahnu Player (on-page, brand colors)', 'nahnu-video-for-bunny-stream-bunny-net' ); ?></option>
 								</select>
 							</div>
 						</div>
