@@ -2,9 +2,9 @@
 Contributors: Ja1me4
 Tags: video, bunny stream, video gallery, block editor, video shortcode
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -134,13 +134,17 @@ If you need to see Bunny's own player in the editor, for example while debugging
 
 Not from Bunny. Your Bunny Stream library is never modified by this plugin, in either direction. By default, deleting the plugin also leaves your synced WordPress data (videos, categories, tags, settings) untouched. There's an opt-in "delete all data on uninstall" toggle under Settings → Advanced if you want a clean removal.
 
+= Why does Nahnu Video ask me to join a newsletter? =
+
+After you install or update the plugin, administrators see one small invitation to join the Nahnu Plugins newsletter (plugin updates, new free plugins and WordPress tips). It only appears on the Dashboard, the Plugins screen and Nahnu Video's own screens. Press **No thanks** (or the X) and it never shows again on that site; press **Join** and it never shows again either. Nothing is sent unless you press Join, and you'll get one email to confirm before you're subscribed. You can unsubscribe from any newsletter email. Details are under External services below, and developers can turn the invitation off with the `nahnu_video_show_newsletter_prompt` filter.
+
 = Is this an official Bunny.net plugin? =
 
 No. Nahnu Video is an independent, third-party integration built by Nahnu Plugins. It is not made by, affiliated with, or endorsed by Bunny.net.
 
 == External services ==
 
-This plugin connects your WordPress site to [Bunny.net](https://bunny.net/)'s Stream product, a paid, third-party video hosting and delivery service. Bunny.net is required for this plugin to function; you'll need your own Bunny Stream account and video library.
+This plugin connects your WordPress site to [Bunny.net](https://bunny.net/)'s Stream product, a paid, third-party video hosting and delivery service. Bunny.net is required for this plugin to function; you'll need your own Bunny Stream account and video library. Two other services are only used if you choose to: Google Cast (if you turn on Chromecast) and OttoKit (if you join the Nahnu Plugins newsletter). Both are described below.
 
 **What is sent, and when**
 
@@ -161,6 +165,16 @@ Bunny.net's own terms and privacy policy govern how they handle this data:
 
 * [Bunny.net Terms of Service](https://bunny.net/tos/)
 * [Bunny.net Privacy & Data Policy](https://bunny.net/privacy/)
+
+**Nahnu Plugins newsletter, through OttoKit (optional, only if you press Join)**
+
+After you install or update the plugin, site administrators see a one-time invitation to join the Nahnu Plugins newsletter. If, and only if, an administrator types an email address and presses **Join**, your server sends this to [OttoKit](https://ottokit.com/) (an automation service run by Brainstorm Force US LLC) at `https://webhook.ottokit.com/`: the email address typed into the form (nothing else about you), the plugin's name, slug and version, the admin's language (for example `en_US`), the time of sign-up, and a note that the person agreed (`consent: yes`) with the wording they agreed to. No site address, site content, visitor data or usage data is sent. OttoKit passes it straight to the Nahnu Plugins newsletter (MailerPress, on nahnuplugins.com), adds you to the "Nahnu Video for Bunny Stream" list so we know which plugin you came from, and MailerPress emails you once to confirm. You are only subscribed after you confirm, and every newsletter email has an unsubscribe link.
+
+Pressing **No thanks** or the X sends nothing; the plugin just remembers your answer in your own database and never shows the invitation again. Deleting the plugin removes that saved answer.
+
+* [Nahnu Plugins Privacy Policy](https://www.nahnuplugins.com/privacy-policy/)
+* [Nahnu Plugins Terms of Service](https://www.nahnuplugins.com/terms-of-service/)
+* [OttoKit Privacy Policy](https://ottokit.com/privacy-policy/)
 
 **Google Cast (optional, off by default)**
 
@@ -233,6 +247,7 @@ When you pass `library_id` in `$args`, any GUID from a different library is refu
 * `nahnu_video_editor_local_thumbnails( $enabled )`: return false to make the editor preview load thumbnails from the CDN again.
 * `nahnu_video_is_editor_preview( $is_preview )`: whether a render is treated as a block editor preview (no lazy-loading, no hover video).
 * `nahnu_video_html( $html, $video, $atts )`: change the final embed HTML for a video.
+* `nahnu_video_show_newsletter_prompt( $show )`: return false to never show the newsletter invitation (useful for agencies and client sites).
 * Also: `nahnu_video_render_args`, `nahnu_video_grid_render_args`, `nahnu_video_grid_html`, `nahnu_video_embed_params`, `nahnu_video_cdn_urls`, `nahnu_video_query_args`, `nahnu_video_stats`, `nahnu_video_can_edit_terms`, `nahnu_video_default_settings`.
 
 **REST endpoints**
@@ -253,6 +268,9 @@ This is a free plugin maintained in our spare time, and the block editor is stil
 
 == Upgrade Notice ==
 
+= 1.0.3 =
+Adds a one-time, optional invitation to join the Nahnu Plugins newsletter. Nothing is sent unless an admin presses Join; "No thanks" hides it for good. Tested with WordPress 7.2.
+
 = 1.0.2 =
 Videos now play in the Nahnu Player by default (an on-page player with your brand colors). If you rely on Bunny's view statistics or a Pull Zone that blocks direct file access, switch back to the Bunny player under Settings → Player. Also fixes block editor thumbnail previews. After updating, click Sync Now once.
 
@@ -266,6 +284,11 @@ Adds a developer integration API and an optional Bunny webhook. Sync Now now mov
 3. Videos screen: thumbnails, live search, shortcodes, and inline tagging.
 
 == Changelog ==
+
+= 1.0.3 =
+* New: a one-time invitation to join the Nahnu Plugins newsletter, shown to administrators after installing or updating, only on the Dashboard, the Plugins screen and Nahnu Video's own screens. "No thanks" (or the X) hides it for good; "Join" hides it for good too. Nothing is sent unless you press Join; your server then sends only the email address you typed to the Nahnu Plugins newsletter through OttoKit, and you confirm by email before you're subscribed. See External services in this readme and our Privacy Policy.
+* New: `nahnu_video_show_newsletter_prompt` filter to turn the invitation off.
+* Readme: External services now lists OttoKit and the Nahnu Plugins newsletter; tested up to WordPress 7.2.
 
 = 1.0.2 =
 * New: the Nahnu Player. An optional player rendered on your page from the HLS stream, built on Plyr and hls.js (both bundled), with quality selection, speed, captions, picture-in-picture, AirPlay and fullscreen. It is the default player for new and existing sites; switch back under Settings → Player, with `player="bunny"` on any shortcode, or with the Player option in each block. Bunny's iframe player itself is unchanged.

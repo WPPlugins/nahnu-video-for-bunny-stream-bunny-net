@@ -38,6 +38,10 @@ Nahnu_Video_Integration::clear_retries();
 // to clean up for those.)
 delete_option( Nahnu_Video_Integration::WEBHOOK_SECRET_OPTION );
 
+// The newsletter invitation answer (joined / no thanks) is a plugin
+// internal too, so a reinstall starts fresh.
+delete_option( 'nahnu_video_newsletter' );
+
 $settings = get_option( 'nahnu_video_settings', array() );
 $should_delete_data = ! empty( $settings['delete_data_on_uninstall'] );
 

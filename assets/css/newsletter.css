@@ -1,0 +1,96 @@
+/**
+ * Nahnu Video, newsletter invitation. Only loaded while the invitation
+ * is showing (Dashboard, Plugins and the plugin's own screens).
+ */
+.notice.nahnu-video-newsletter {
+	position: relative;
+	border-left-color: #4a7c3f;
+	padding: 14px 44px 12px 16px;
+	transition: opacity 0.2s ease;
+}
+.nahnu-video-newsletter.is-hidden {
+	opacity: 0;
+}
+.nahnu-video-newsletter__title {
+	margin: 0 0 4px;
+	font-size: 14px;
+	font-weight: 600;
+	color: #1d2327;
+}
+.nahnu-video-newsletter__text {
+	margin: 0 0 10px;
+	color: #3c434a;
+}
+.nahnu-video-newsletter__form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.nahnu-video-newsletter__form input[type="email"] {
+	width: 260px;
+	max-width: 100%;
+}
+.nahnu-video-newsletter__form .button-primary {
+	background: #4a7c3f;
+	border-color: #3a6230;
+}
+.nahnu-video-newsletter__form .button-primary:hover,
+.nahnu-video-newsletter__form .button-primary:focus {
+	background: #3a6230;
+	border-color: #3a6230;
+}
+.nahnu-video-newsletter__no {
+	margin-left: 4px;
+	color: #50575e;
+	text-decoration: none;
+}
+.nahnu-video-newsletter__no:hover {
+	color: #1d2327;
+	text-decoration: underline;
+}
+.nahnu-video-newsletter__fine {
+	margin: 8px 0 0;
+	font-size: 12px;
+	color: #646970;
+}
+.nahnu-video-newsletter__message {
+	margin: 6px 0 0;
+	font-weight: 600;
+	color: #3a6230;
+}
+.nahnu-video-newsletter__message:empty {
+	display: none;
+}
+.nahnu-video-newsletter__message.is-error {
+	color: #b32d2e;
+}
+.nahnu-video-newsletter.is-done .nahnu-video-newsletter__fine {
+	display: none;
+}
+.nahnu-video-newsletter__close {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	width: 32px;
+	height: 32px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: #646970;
+	text-decoration: none;
+}
+.nahnu-video-newsletter__close::before {
+	content: "\00d7";
+	font-size: 22px;
+	line-height: 1;
+}
+.nahnu-video-newsletter__close:hover,
+.nahnu-video-newsletter__close:focus {
+	color: #b32d2e;
+}
+@media (max-width: 600px) {
+	.nahnu-video-newsletter__form input[type="email"] {
+		width: 100%;
+	}
+}

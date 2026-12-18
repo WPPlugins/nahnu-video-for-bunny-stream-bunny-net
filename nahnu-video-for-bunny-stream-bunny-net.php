@@ -3,7 +3,7 @@
  * Plugin Name:       Nahnu Video For Bunny Stream (Bunny.net)
  * Plugin URI:        https://www.nahnuplugins.com/wordpress-plugins/
  * Description:       Add, organize, and embed Bunny Stream videos in WordPress with shortcodes and a block editor picker. A free Nahnu Plugins add-on for WP SuperDocs.
- * Version:           1.0.2
+ * Version:           1.0.3
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Ja1me4
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Core plugin constants. Every path/URL other files need flows from these,
  * so bumping the version or moving the plugin later only touches this block.
  */
-define( 'NAHNU_VIDEO_VERSION', '1.0.2' );
+define( 'NAHNU_VIDEO_VERSION', '1.0.3' );
 define( 'NAHNU_VIDEO_FILE', __FILE__ );
 define( 'NAHNU_VIDEO_PATH', plugin_dir_path( __FILE__ ) );
 define( 'NAHNU_VIDEO_URL', plugin_dir_url( __FILE__ ) );
@@ -114,6 +114,10 @@ function nahnu_video_init() {
 
 	// Self-hosted thumbnails for the block editor preview (admin-ajax image endpoint).
 	Nahnu_Video_Thumbnail_Cache::init();
+
+	// One-time, dismissible invitation to join the Nahnu Plugins newsletter.
+	// Nothing is sent unless an admin presses Join.
+	Nahnu_Video_Newsletter::init();
 
 	/**
 	 * Fires once Nahnu Video has fully loaded and every public function
