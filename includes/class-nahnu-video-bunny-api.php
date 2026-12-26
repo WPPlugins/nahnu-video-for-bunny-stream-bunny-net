@@ -93,6 +93,15 @@ class Nahnu_Video_Bunny_API {
 	}
 
 	/**
+	 * Whether both the Library ID and the API key are set.
+	 *
+	 * @return bool
+	 */
+	public function has_credentials() {
+		return '' !== (string) $this->library_id && '' !== (string) $this->api_key;
+	}
+
+	/**
 	 * List videos in the library.
 	 *
 	 * @see https://docs.bunny.net/api-reference/stream
@@ -238,7 +247,13 @@ class Nahnu_Video_Bunny_API {
 	 * @return array{thumbnail: string, preview: string, hls: string, iframe: string}
 	 */
 	public function get_cdn_urls( $video_guid, $thumbnail_filename = 'thumbnail.jpg', $sign = true ) {
-		$zone_name = Nahnu_Video_Settings::normalize_pull_zone( Nahnu_Video_Settings::get( 'pull_zone' ) );
+		// Worked out once per request, not once per video (a grid calls this for every card).
+		static $zone_cache = array();
+		$raw_zone = (string) Nahnu_Video_Settings::get( 'pull_zone' );
+		if ( ! isset( $zone_cache[ $raw_zone ] ) ) {
+			$zone_cache[ $raw_zone ] = Nahnu_Video_Settings::normalize_pull_zone( $raw_zone );
+		}
+		$zone_name = $zone_cache[ $raw_zone ];
 		$hostname  = $zone_name . '.b-cdn.net';
 		// GUIDs are always plain UUIDs in practice, but this comes from
 		// either a shortcode/block attribute or Bunny's own API, encode

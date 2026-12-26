@@ -21,6 +21,16 @@ class Nahnu_Video_Data {
 	 * @return int 0 if not found.
 	 */
 	public static function get_post_by_guid( $guid ) {
+		$guid = (string) $guid;
+
+		// The same GUID is often looked up several times in one request
+		// (a page embedding one video in a few places, the webhook, an
+		// import). Only hits are remembered, so a video imported later in
+		// the same request is still found.
+		if ( isset( self::$guid_cache[ $guid ] ) ) {
+			return self::$guid_cache[ $guid ];
+		}
+
 		$query = new WP_Query(
 			array(
 				'post_type'      => Nahnu_Video_Post_Type::POST_TYPE,
@@ -33,7 +43,22 @@ class Nahnu_Video_Data {
 			)
 		);
 
-		return ! empty( $query->posts ) ? (int) $query->posts[0] : 0;
+		$post_id = ! empty( $query->posts ) ? (int) $query->posts[0] : 0;
+		if ( $post_id ) {
+			self::$guid_cache[ $guid ] = $post_id;
+		}
+
+		return $post_id;
+	}
+
+	/** @var array<string,int> GUID => post ID, for this request only. */
+	private static $guid_cache = array();
+
+	/**
+	 * Forgets remembered GUID lookups (after a video is created or trashed).
+	 */
+	public static function flush_guid_cache() {
+		self::$guid_cache = array();
 	}
 
 	/**

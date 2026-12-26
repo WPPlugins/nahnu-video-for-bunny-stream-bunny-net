@@ -462,7 +462,19 @@ if ( ! function_exists( 'nahnu_video_asset_version' ) ) {
 	 * @return string
 	 */
 	function nahnu_video_asset_version( $relative_path ) {
-		$file = NAHNU_VIDEO_PATH . ltrim( $relative_path, '/' );
-		return file_exists( $file ) ? NAHNU_VIDEO_VERSION . '.' . filemtime( $file ) : NAHNU_VIDEO_VERSION;
+		// The file's modified time only matters in the dashboard (the block
+		// editor caches hard between test builds). On the front end the
+		// plugin version is enough, and it saves reading the disk for every
+		// asset on every page view.
+		if ( ! is_admin() && ! ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ) ) {
+			return NAHNU_VIDEO_VERSION;
+		}
+
+		static $versions = array();
+		if ( ! isset( $versions[ $relative_path ] ) ) {
+			$file                        = NAHNU_VIDEO_PATH . ltrim( $relative_path, '/' );
+			$versions[ $relative_path ] = file_exists( $file ) ? NAHNU_VIDEO_VERSION . '.' . filemtime( $file ) : NAHNU_VIDEO_VERSION;
+		}
+		return $versions[ $relative_path ];
 	}
 }

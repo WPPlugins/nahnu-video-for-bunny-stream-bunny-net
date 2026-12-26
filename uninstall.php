@@ -31,6 +31,8 @@ if ( $stats_timestamp ) {
 	wp_unschedule_event( $stats_timestamp, Nahnu_Video_Stats::CRON_HOOK );
 }
 Nahnu_Video_Integration::clear_retries();
+wp_unschedule_hook( Nahnu_Video_Stats::BATCH_HOOK );
+delete_transient( Nahnu_Video_Sync::LOCK_KEY );
 
 // The webhook secret is a plugin internal, not site content, so it's
 // always removed. A reinstall just gets a new webhook URL. (Import locks

@@ -210,36 +210,56 @@
 			button.disabled = true;
 			setResult( result, NahnuVideoAdmin.i18n.refreshing, 'busy' );
 
-			var body = new URLSearchParams( {
-				action: 'nahnu_video_refresh_all_stats',
-				nonce: NahnuVideoAdmin.statsNonce,
-			} );
+			// The server refreshes a small batch per request (so no single
+			// request runs for minutes); keep asking until it says 'done'.
+			var refreshed = 0;
+			var failed = 0;
 
-			fetch( NahnuVideoAdmin.ajaxUrl, {
-				method: 'POST',
-				credentials: 'same-origin',
-				headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-				body: body.toString(),
-			} )
-				.then( function ( res ) { return res.json(); } )
-				.then( function ( json ) {
-					button.disabled = false;
+			var runBatch = function ( afterId ) {
+				var body = new URLSearchParams( {
+					action: 'nahnu_video_refresh_all_stats',
+					nonce: NahnuVideoAdmin.statsNonce,
+					after_id: afterId,
+				} );
 
-					if ( json.success ) {
+				fetch( NahnuVideoAdmin.ajaxUrl, {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+					body: body.toString(),
+				} )
+					.then( function ( res ) { return res.json(); } )
+					.then( function ( json ) {
+						if ( ! json.success ) {
+							button.disabled = false;
+							setResult( result, ( json.data && json.data.message ) || 'Refresh failed', 'error' );
+							return;
+						}
+
 						var d = json.data;
+						refreshed += d.refreshed || 0;
+						failed += d.failed || 0;
+
+						if ( ! d.done && d.last_id > afterId ) {
+							setResult( result, NahnuVideoAdmin.i18n.refreshing + ' ' + ( refreshed + failed ), 'busy' );
+							runBatch( d.last_id );
+							return;
+						}
+
+						button.disabled = false;
 						setResult(
 							result,
-							NahnuVideoAdmin.i18n.statsDone + ': ' + d.refreshed + ' refreshed' + ( d.failed ? ', ' + d.failed + ' failed' : '' ),
+							NahnuVideoAdmin.i18n.statsDone + ': ' + refreshed + ' refreshed' + ( failed ? ', ' + failed + ' failed' : '' ),
 							'success'
 						);
-					} else {
-						setResult( result, ( json.data && json.data.message ) || 'Refresh failed', 'error' );
-					}
-				} )
-				.catch( function () {
-					button.disabled = false;
-					setResult( result, 'Refresh failed', 'error' );
-				} );
+					} )
+					.catch( function () {
+						button.disabled = false;
+						setResult( result, 'Refresh failed', 'error' );
+					} );
+			};
+
+			runBatch( 0 );
 		} );
 	}
 

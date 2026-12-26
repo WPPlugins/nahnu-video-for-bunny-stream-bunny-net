@@ -28,6 +28,15 @@ class Nahnu_Video_Stats {
 
 	const CRON_HOOK = 'nahnu_video_cron_stats_refresh';
 
+	/** Follow-up event that continues a background refresh, one small batch at a time. */
+	const BATCH_HOOK = 'nahnu_video_cron_stats_batch';
+
+	/** Videos refreshed per background batch, and per "Refresh All" request. */
+	const BATCH_SIZE = 10;
+
+	/** Seconds one batch may spend talking to Bunny before it hands over to the next. */
+	const BATCH_SECONDS = 20;
+
 	/**
 	 * Earliest date passed to Bunny's statistics endpoint when asking
 	 * for a "lifetime" total. Bunny defaults to the last 30 days if
@@ -42,8 +51,13 @@ class Nahnu_Video_Stats {
 		add_action( 'wp_ajax_nahnu_video_refresh_stats', array( __CLASS__, 'ajax_refresh_single' ) );
 		add_action( 'wp_ajax_nahnu_video_refresh_all_stats', array( __CLASS__, 'ajax_refresh_all' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'register_rest_routes' ) );
-		add_action( self::CRON_HOOK, array( __CLASS__, 'refresh_all_stats' ) );
-		add_action( 'init', array( __CLASS__, 'maybe_schedule_cron' ) );
+		add_action( self::CRON_HOOK, array( __CLASS__, 'run_cron' ) );
+		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_cron_batch' ) );
+
+		// Checked on admin and cron requests only, never on visitors' page views.
+		if ( is_admin() || wp_doing_cron() ) {
+			add_action( 'init', array( __CLASS__, 'maybe_schedule_cron' ) );
+		}
 	}
 
 	/**
@@ -74,12 +88,23 @@ class Nahnu_Video_Stats {
 		}
 
 		$api = new Nahnu_Video_Bunny_API();
+
+		// Ask Bunny only for the days this video has existed. Asking from
+		// LIFETIME_START_DATE for every video means a decade of daily
+		// figures to download and decode each time; from the upload date
+		// the answer is the same and far smaller.
+		$date_from = self::LIFETIME_START_DATE;
+		$uploaded  = strtotime( (string) get_post_meta( $post_id, Nahnu_Video_Sync::META_UPLOADED, true ) );
+		if ( $uploaded && $uploaded > strtotime( self::LIFETIME_START_DATE ) ) {
+			$date_from = gmdate( 'Y-m-d\T00:00:00\Z', $uploaded - DAY_IN_SECONDS );
+		}
+
 		// NOTE: Bunny's statistics history may not actually retain data
 		// back to LIFETIME_START_DATE for older accounts/videos, this
 		// requests the widest window the API allows and sums whatever
 		// comes back, which is the best "lifetime" approximation
 		// available without Bunny exposing a single cumulative field.
-		$response = $api->get_video_statistics( $guid, self::LIFETIME_START_DATE, gmdate( 'c' ) );
+		$response = $api->get_video_statistics( $guid, $date_from, gmdate( 'c' ) );
 
 		if ( is_wp_error( $response ) ) {
 			return $response;
@@ -91,6 +116,7 @@ class Nahnu_Video_Stats {
 		}
 
 		$engagement = isset( $response['engagementScore'] ) ? (int) $response['engagementScore'] : null;
+		unset( $response ); // Can be large; not needed past this point.
 
 		update_post_meta( $post_id, self::META_WATCH_TIME_SECONDS, (int) $watch_time_seconds );
 		if ( null !== $engagement ) {
@@ -114,34 +140,126 @@ class Nahnu_Video_Stats {
 	}
 
 	/**
-	 * Refreshes every synced video. Used by both the daily cron and the
-	 * "Refresh All Stats" button in Settings. Runs sequentially with no
-	 * throttling, fine for a typical library, but a very large one
-	 * (many hundreds of videos) will take a while since this is one
-	 * Bunny API call per video; there's no bulk statistics endpoint to
-	 * fall back to.
+	 * Refreshes one small batch of videos, in ID order, starting after
+	 * $after_id. There is no bulk statistics endpoint (it is one Bunny
+	 * API call per video), so a whole library is never done in a single
+	 * request: the daily cron and the "Refresh All Stats" button both
+	 * walk through it batch by batch.
+	 *
+	 * @param int $after_id Only videos with a higher post ID. 0 starts from the beginning.
+	 * @return array{refreshed: int, failed: int, last_id: int, done: bool}
+	 */
+	public static function refresh_batch( $after_id = 0 ) {
+		$after_id = max( 0, (int) $after_id );
+		$filter   = static function ( $where ) use ( $after_id ) {
+			global $wpdb;
+			return $where . $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", $after_id );
+		};
+
+		add_filter( 'posts_where', $filter );
+		$query = new WP_Query(
+			array(
+				'post_type'              => Nahnu_Video_Post_Type::POST_TYPE,
+				'post_status'            => array( 'publish', 'draft', 'pending', 'private', 'future' ),
+				'posts_per_page'         => self::BATCH_SIZE,
+				'fields'                 => 'ids',
+				'orderby'                => 'ID',
+				'order'                  => 'ASC',
+				'no_found_rows'          => true,
+				'update_post_term_cache' => false,
+				'suppress_filters'       => false,
+			)
+		);
+		remove_filter( 'posts_where', $filter );
+
+		$post_ids  = array_map( 'intval', $query->posts );
+		$refreshed = 0;
+		$failed    = 0;
+		$last_id   = $after_id;
+		$started   = microtime( true );
+		$stopped   = false;
+
+		foreach ( $post_ids as $post_id ) {
+			// Out of time: the rest of this batch is picked up by the next one.
+			if ( ( microtime( true ) - $started ) > self::BATCH_SECONDS ) {
+				$stopped = true;
+				break;
+			}
+			$result = self::refresh_stats_for_post( $post_id );
+			is_wp_error( $result ) ? $failed++ : $refreshed++;
+			$last_id = $post_id;
+		}
+
+		return array(
+			'refreshed' => $refreshed,
+			'failed'    => $failed,
+			'last_id'   => $last_id,
+			'done'      => ! $stopped && count( $post_ids ) < self::BATCH_SIZE,
+		);
+	}
+
+	/**
+	 * Refreshes every synced video in one go. Kept for other code that
+	 * calls it directly; the plugin itself uses refresh_batch().
 	 *
 	 * @return array{refreshed: int, failed: int}
 	 */
 	public static function refresh_all_stats() {
-		$post_ids = get_posts(
-			array(
-				'post_type'      => Nahnu_Video_Post_Type::POST_TYPE,
-				'post_status'    => 'any',
-				'posts_per_page' => -1,
-				'fields'         => 'ids',
-			)
-		);
-
 		$refreshed = 0;
 		$failed    = 0;
+		$after_id  = 0;
 
-		foreach ( $post_ids as $post_id ) {
-			$result = self::refresh_stats_for_post( $post_id );
-			is_wp_error( $result ) ? $failed++ : $refreshed++;
-		}
+		do {
+			$batch      = self::refresh_batch( $after_id );
+			$refreshed += $batch['refreshed'];
+			$failed    += $batch['failed'];
+			$moved      = $batch['last_id'] > $after_id;
+			$after_id   = $batch['last_id'];
+		} while ( ! $batch['done'] && $moved );
 
 		return array( 'refreshed' => $refreshed, 'failed' => $failed );
+	}
+
+	/**
+	 * Daily cron: starts a background refresh from the first video.
+	 */
+	public static function run_cron() {
+		self::run_cron_batch( 0 );
+	}
+
+	/**
+	 * Runs one background batch and, if videos are left, queues the next
+	 * one a minute later. Spreading the work out keeps any single request
+	 * short, so the daily refresh never holds a PHP worker for minutes.
+	 *
+	 * @param int $after_id
+	 */
+	public static function run_cron_batch( $after_id = 0 ) {
+		$api = new Nahnu_Video_Bunny_API();
+		if ( ! $api->has_credentials() ) {
+			return;
+		}
+
+		/**
+		 * Whether watch-time statistics are refreshed in the background
+		 * once a day. Return false to turn that off (the buttons in the
+		 * dashboard still work).
+		 *
+		 * @param bool $enabled Default true.
+		 */
+		if ( ! apply_filters( 'nahnu_video_auto_refresh_stats', true ) ) {
+			return;
+		}
+
+		$batch = self::refresh_batch( (int) $after_id );
+
+		// Stop on a batch that made no progress (e.g. Bunny is not answering):
+		// tomorrow's run starts again, instead of this one retrying all day.
+		if ( $batch['done'] || $batch['last_id'] <= (int) $after_id || 0 === $batch['refreshed'] ) {
+			return;
+		}
+
+		wp_schedule_single_event( time() + MINUTE_IN_SECONDS, self::BATCH_HOOK, array( (int) $batch['last_id'] ) );
 	}
 
 	/**
@@ -239,7 +357,10 @@ class Nahnu_Video_Stats {
 			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'nahnu-video-for-bunny-stream-bunny-net' ) ), 403 );
 		}
 
-		wp_send_json_success( self::refresh_all_stats() );
+		// One batch per request; the button keeps calling until 'done'.
+		$after_id = isset( $_POST['after_id'] ) ? absint( $_POST['after_id'] ) : 0;
+
+		wp_send_json_success( self::refresh_batch( $after_id ) );
 	}
 
 	/**

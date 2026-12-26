@@ -585,6 +585,35 @@ class Nahnu_Video_Integration {
 			return new WP_REST_Response( array( 'ok' => true, 'action' => 'ignored' ), 200 );
 		}
 
+		// Bunny sends a burst of webhooks while one video encodes (queued,
+		// processing, every finished resolution, captions...). Each one
+		// used to mean a call to Bunny's API and a post update. Now a video
+		// that was refreshed a moment ago is refreshed once more shortly
+		// after the burst, in the background, instead of once per webhook.
+		// "Finished" (status 3) is always handled straight away.
+		if ( $exists && 3 !== $status ) {
+			/**
+			 * Seconds during which repeat webhooks for the same video are
+			 * collapsed into one delayed refresh. Return 0 to handle every
+			 * webhook immediately.
+			 *
+			 * @param int    $seconds Default 20.
+			 * @param string $guid
+			 */
+			$window = (int) apply_filters( 'nahnu_video_webhook_throttle_seconds', 20, $guid );
+			if ( $window > 0 ) {
+				$throttle_key = 'nahnu_video_wh_' . md5( strtolower( $guid ) );
+				if ( get_transient( $throttle_key ) ) {
+					$hook_args = array( $guid, 0 );
+					if ( ! wp_next_scheduled( self::RETRY_HOOK, $hook_args ) ) {
+						wp_schedule_single_event( time() + $window + 10, self::RETRY_HOOK, $hook_args );
+					}
+					return new WP_REST_Response( array( 'ok' => true, 'action' => 'queued' ), 200 );
+				}
+				set_transient( $throttle_key, 1, $window );
+			}
+		}
+
 		$result = $exists
 			? self::refresh( $guid, array( 'source' => '' ) )
 			: self::import( $guid, array( 'source' => 'bunny-webhook' ) );

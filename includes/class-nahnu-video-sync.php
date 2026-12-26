@@ -30,6 +30,10 @@ class Nahnu_Video_Sync {
 	const META_CAPTIONS           = '_nahnu_video_captions';      // JSON list of {srclang, label} from Bunny, for the Nahnu Player's <track>s.
 	const META_SOURCE             = '_nahnu_video_source';        // Who imported it via the integration API, e.g. "wp-media-cloud".
 	const META_ATTACHMENT_ID      = '_nahnu_video_attachment_id'; // Media Library attachment the video came from, if any.
+	const META_UPLOADED           = '_nahnu_video_uploaded_at';   // When the video was uploaded to Bunny (keeps statistics requests small).
+
+	/** Transient that stops two full syncs from running at the same time. */
+	const LOCK_KEY = 'nahnu_video_sync_lock';
 
 	/** Cron hook name. */
 	const CRON_HOOK = 'nahnu_video_cron_sync';
@@ -46,11 +50,12 @@ class Nahnu_Video_Sync {
 		add_action( self::CRON_HOOK, array( __CLASS__, 'run_scheduled_sync' ) );
 		add_action( 'wp_ajax_nahnu_video_sync_now', array( __CLASS__, 'ajax_sync_now' ) );
 
-		// Keep the cron schedule in sync with the saved setting on every
-		// load rather than only when settings are saved, cheap check
-		// (wp_next_scheduled is a single option read) and self-healing if
-		// a schedule ever gets cleared by a host or another plugin.
-		add_action( 'init', array( __CLASS__, 'maybe_reschedule_cron' ) );
+		// Keep the cron schedule in step with the saved setting. Only
+		// checked on admin and cron requests: visitors' page views never
+		// pay for it, and it still self-heals if a schedule gets cleared.
+		if ( is_admin() || wp_doing_cron() ) {
+			add_action( 'init', array( __CLASS__, 'maybe_reschedule_cron' ) );
+		}
 	}
 
 	/**
@@ -149,8 +154,36 @@ class Nahnu_Video_Sync {
 	public static function run_sync( $manual = false ) {
 		$api = new Nahnu_Video_Bunny_API();
 
+		// Nothing to talk to: stop before loading every video from the database.
+		if ( ! $api->has_credentials() ) {
+			return new WP_Error( 'nahnu_video_missing_credentials', __( 'Bunny Library ID or API key is not set.', 'nahnu-video-for-bunny-stream-bunny-net' ) );
+		}
+
+		// One sync at a time. A slow run (big library, slow API) must not
+		// be joined by the next cron tick or a second click on Sync Now.
+		if ( get_transient( self::LOCK_KEY ) ) {
+			return new WP_Error( 'nahnu_video_sync_running', __( 'A sync is already running. Please wait for it to finish.', 'nahnu-video-for-bunny-stream-bunny-net' ) );
+		}
+		set_transient( self::LOCK_KEY, time(), 10 * MINUTE_IN_SECONDS );
+
+		try {
+			return self::do_sync( $api, $manual );
+		} finally {
+			delete_transient( self::LOCK_KEY );
+		}
+	}
+
+	/**
+	 * The sync itself. See run_sync(), which guards it.
+	 *
+	 * @param Nahnu_Video_Bunny_API $api
+	 * @param bool                  $manual
+	 * @return array|WP_Error
+	 */
+	private static function do_sync( $api, $manual ) {
 		$created  = 0;
 		$updated  = 0;
+		$changed  = 0;
 		$skipped  = 0;
 		$page     = 1;
 		$per_page = 100;
@@ -194,12 +227,19 @@ class Nahnu_Video_Sync {
 					$created++;
 				} else {
 					$updated++;
+					if ( ! empty( $result['changed'] ) ) {
+						$changed++;
+					}
 				}
 			}
 
 			$total_items = isset( $response['totalItems'] ) ? (int) $response['totalItems'] : count( $items );
+			$page_count  = count( $items );
 			$page++;
-		} while ( ( $page - 1 ) * $per_page < $total_items && ! empty( $items ) );
+
+			// A page of up to 100 raw video objects: let it go before fetching the next.
+			unset( $response, $items );
+		} while ( ( $page - 1 ) * $per_page < $total_items && $page_count > 0 );
 
 		$removed = self::trash_missing( $guid_map, $seen );
 
@@ -214,6 +254,7 @@ class Nahnu_Video_Sync {
 			'updated' => $updated,
 			'skipped' => $skipped,
 			'removed' => $removed,
+			'changed' => $changed, // How many existing videos really had something new.
 			'total'   => $created + $updated,
 			'manual'  => $manual,
 		);
@@ -291,6 +332,7 @@ class Nahnu_Video_Sync {
 		if ( ! wp_trash_post( $post_id ) ) {
 			return false;
 		}
+		Nahnu_Video_Data::flush_guid_cache();
 
 		/**
 		 * Fires after a video post was moved to the Trash because its
@@ -363,7 +405,7 @@ class Nahnu_Video_Sync {
 	 *     @type int    $attachment_id Media Library attachment the video came from. Stored as post meta.
 	 *     @type string $context       'sync' (default), 'import' or 'refresh'.
 	 * }
-	 * @return array{post_id: int, is_new: bool}|WP_Error
+	 * @return array{post_id: int, is_new: bool, changed: bool}|WP_Error
 	 */
 	public static function upsert_video( array $bunny_video, $guid_map = null, array $args = array() ) {
 		$args = wp_parse_args(
@@ -438,16 +480,34 @@ class Nahnu_Video_Sync {
 		$post_args['ID']        = $is_new ? 0 : $existing_id;
 		$post_args['post_type'] = Nahnu_Video_Post_Type::POST_TYPE;
 
-		$post_id = wp_insert_post( $post_args, true );
+		// Only write the post when something about it is different.
+		// Saving a post is the most expensive thing a sync does (it runs
+		// every save_post hook on the site: SEO plugins, cache purges,
+		// search indexes), and on a scheduled sync almost every video is
+		// exactly as it was last time.
+		$changed = $is_new || self::post_needs_write( (int) $existing_id, $post_args );
 
-		if ( is_wp_error( $post_id ) ) {
-			return $post_id;
+		if ( $changed ) {
+			$post_id = wp_insert_post( $post_args, true );
+
+			if ( is_wp_error( $post_id ) ) {
+				return $post_id;
+			}
+			Nahnu_Video_Data::flush_guid_cache();
+		} else {
+			$post_id = (int) $existing_id;
 		}
 
-		update_post_meta( $post_id, self::META_GUID, $guid );
-		update_post_meta( $post_id, self::META_DURATION, isset( $bunny_video['length'] ) ? (int) $bunny_video['length'] : 0 );
-		update_post_meta( $post_id, self::META_VIEWS, isset( $bunny_video['views'] ) ? (int) $bunny_video['views'] : 0 );
-		update_post_meta( $post_id, self::META_STATUS, isset( $bunny_video['status'] ) ? sanitize_text_field( (string) $bunny_video['status'] ) : '' );
+		$meta_changed = false;
+
+		$meta_changed = self::set_meta( $post_id, self::META_GUID, $guid ) || $meta_changed;
+		$meta_changed = self::set_meta( $post_id, self::META_DURATION, isset( $bunny_video['length'] ) ? (int) $bunny_video['length'] : 0 ) || $meta_changed;
+		$meta_changed = self::set_meta( $post_id, self::META_VIEWS, isset( $bunny_video['views'] ) ? (int) $bunny_video['views'] : 0 ) || $meta_changed;
+		$meta_changed = self::set_meta( $post_id, self::META_STATUS, isset( $bunny_video['status'] ) ? sanitize_text_field( (string) $bunny_video['status'] ) : '' ) || $meta_changed;
+
+		if ( ! empty( $bunny_video['dateUploaded'] ) ) {
+			$meta_changed = self::set_meta( $post_id, self::META_UPLOADED, sanitize_text_field( (string) $bunny_video['dateUploaded'] ) ) || $meta_changed;
+		}
 
 		$captions = array();
 		if ( ! empty( $bunny_video['captions'] ) && is_array( $bunny_video['captions'] ) ) {
@@ -462,15 +522,15 @@ class Nahnu_Video_Sync {
 				);
 			}
 		}
-		update_post_meta( $post_id, self::META_CAPTIONS, wp_json_encode( $captions ) );
+		$meta_changed = self::set_meta( $post_id, self::META_CAPTIONS, wp_json_encode( $captions ) ) || $meta_changed;
 
 		// Only written when a caller says where the video came from, so a
 		// plain sync never wipes the source another plugin recorded.
 		if ( '' !== $args['source'] ) {
-			update_post_meta( $post_id, self::META_SOURCE, sanitize_key( $args['source'] ) );
+			$meta_changed = self::set_meta( $post_id, self::META_SOURCE, sanitize_key( $args['source'] ) ) || $meta_changed;
 		}
 		if ( $args['attachment_id'] ) {
-			update_post_meta( $post_id, self::META_ATTACHMENT_ID, absint( $args['attachment_id'] ) );
+			$meta_changed = self::set_meta( $post_id, self::META_ATTACHMENT_ID, absint( $args['attachment_id'] ) ) || $meta_changed;
 		}
 
 		// Bunny only uses "thumbnail.jpg" for the auto-generated
@@ -486,7 +546,7 @@ class Nahnu_Video_Sync {
 		if ( $previous_thumbnail_filename && $previous_thumbnail_filename !== $thumbnail_filename ) {
 			Nahnu_Video_Thumbnail_Cache::forget( $guid ); // New cover photo in Bunny: drop the editor's cached copy.
 		}
-		update_post_meta( $post_id, self::META_THUMBNAIL_FILENAME, $thumbnail_filename );
+		$meta_changed = self::set_meta( $post_id, self::META_THUMBNAIL_FILENAME, $thumbnail_filename ) || $meta_changed;
 
 		// Stored UNSIGNED on purpose. A signed URL carries an expiry, so
 		// storing one means every place that reads this meta (the block
@@ -495,7 +555,10 @@ class Nahnu_Video_Sync {
 		// this thumbnail signs it at display time instead.
 		$api  = new Nahnu_Video_Bunny_API();
 		$urls = $api->get_cdn_urls( $guid, $thumbnail_filename, false );
-		update_post_meta( $post_id, self::META_THUMB_URL, esc_url_raw( $urls['thumbnail'] ) );
+		$meta_changed = self::set_meta( $post_id, self::META_THUMB_URL, esc_url_raw( $urls['thumbnail'] ) ) || $meta_changed;
+
+		$changed         = $changed || $meta_changed;
+		$args['changed'] = $changed;
 
 		/**
 		 * Fires after one video has been created or updated, by a full
@@ -506,14 +569,79 @@ class Nahnu_Video_Sync {
 		 * @param int   $post_id     The nahnu_video post ID.
 		 * @param array $bunny_video Raw video object from Bunny's API.
 		 * @param bool  $is_new      True if this was a brand-new import, false if an existing video was updated.
-		 * @param array $args        Import context: source, attachment_id, context ('sync', 'import' or 'refresh').
+		 * @param array $args        Import context: source, attachment_id, context ('sync', 'import' or 'refresh'),
+		 *                           and changed (bool): false when the video was exactly as it was last time,
+		 *                           so a listener with heavy work can skip it.
 		 */
 		do_action( 'nahnu_video_synced', $post_id, $bunny_video, $is_new, $args );
 
 		return array(
 			'post_id' => (int) $post_id,
 			'is_new'  => $is_new,
+			'changed' => $changed,
 		);
+	}
+
+	/**
+	 * Whether saving $post_args would change anything about an existing post.
+	 *
+	 * @param int   $existing_id
+	 * @param array $post_args Arguments meant for wp_insert_post().
+	 * @return bool
+	 */
+	private static function post_needs_write( $existing_id, array $post_args ) {
+		$existing = get_post( $existing_id );
+		if ( ! $existing ) {
+			return true;
+		}
+
+		foreach ( $post_args as $key => $value ) {
+			if ( 'ID' === $key || 'post_type' === $key ) {
+				continue;
+			}
+			// Anything that isn't a plain post field (meta_input, tax_input,
+			// something a filter added): save, to be safe.
+			if ( ! is_scalar( $value ) || ! property_exists( $existing, $key ) ) {
+				return true;
+			}
+			$old = (string) $existing->$key;
+			$new = (string) $value;
+			if ( 'post_title' === $key ) {
+				// WordPress may store "A & B" as "A &amp; B"; those are the same title.
+				$old = html_entity_decode( $old, ENT_QUOTES, 'UTF-8' );
+				$new = html_entity_decode( $new, ENT_QUOTES, 'UTF-8' );
+			}
+			if ( $old !== $new ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Writes one post meta value only when it is different from what is
+	 * stored. update_post_meta() compares strictly, so an integer was
+	 * never equal to the string the database gives back and got rewritten
+	 * on every sync; values are stored as strings here so "no change"
+	 * really costs no query.
+	 *
+	 * @param int    $post_id
+	 * @param string $key
+	 * @param mixed  $value Scalar.
+	 * @return bool True if the stored value changed.
+	 */
+	private static function set_meta( $post_id, $key, $value ) {
+		$value = (string) $value;
+
+		if ( metadata_exists( 'post', $post_id, $key ) && get_post_meta( $post_id, $key, true ) === $value ) {
+			return false;
+		}
+
+		// wp_slash(): update_post_meta() strips slashes, which used to break
+		// JSON values containing escaped characters (e.g. caption labels with accents).
+		update_post_meta( $post_id, $key, wp_slash( $value ) );
+		return true;
 	}
 
 }

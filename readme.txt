@@ -4,7 +4,7 @@ Tags: video, bunny stream, video gallery, block editor, video shortcode
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -247,6 +247,8 @@ When you pass `library_id` in `$args`, any GUID from a different library is refu
 * `nahnu_video_editor_local_thumbnails( $enabled )`: return false to make the editor preview load thumbnails from the CDN again.
 * `nahnu_video_is_editor_preview( $is_preview )`: whether a render is treated as a block editor preview (no lazy-loading, no hover video).
 * `nahnu_video_html( $html, $video, $atts )`: change the final embed HTML for a video.
+* `nahnu_video_auto_refresh_stats( $enabled )`: return false to turn off the daily background watch-time refresh.
+* `nahnu_video_webhook_throttle_seconds( $seconds, $guid )`: how long repeat webhooks for one video are collapsed into a single delayed refresh (default 20, 0 turns it off).
 * `nahnu_video_show_newsletter_prompt( $show )`: return false to never show the newsletter invitation (useful for agencies and client sites).
 * Also: `nahnu_video_render_args`, `nahnu_video_grid_render_args`, `nahnu_video_grid_html`, `nahnu_video_embed_params`, `nahnu_video_cdn_urls`, `nahnu_video_query_args`, `nahnu_video_stats`, `nahnu_video_can_edit_terms`, `nahnu_video_default_settings`.
 
@@ -268,6 +270,9 @@ This is a free plugin maintained in our spare time, and the block editor is stil
 
 == Upgrade Notice ==
 
+= 1.0.4 =
+Performance release: scheduled syncs, the daily statistics refresh and Bunny webhooks now use far less CPU, memory and database. Recommended for every site.
+
 = 1.0.3 =
 Adds a one-time, optional invitation to join the Nahnu Plugins newsletter. Nothing is sent unless an admin presses Join; "No thanks" hides it for good. Tested with WordPress 7.2.
 
@@ -284,6 +289,17 @@ Adds a developer integration API and an optional Bunny webhook. Sync Now now mov
 3. Videos screen: thumbnails, live search, shortcodes, and inline tagging.
 
 == Changelog ==
+
+= 1.0.4 =
+* Performance: a sync now only saves a video when something about it changed. Before, every sync re-saved every video (and ran every other plugin's "post saved" work, such as cache purges and SEO updates) even when nothing was different.
+* Performance: sync no longer rewrites unchanged video details in the database on each run.
+* Performance: the daily watch-time refresh now works through the library in small background batches instead of one long request, and asks Bunny only for the days since each video was uploaded instead of all history since 2015. "Refresh All Stats Now" works in batches too.
+* Performance: a burst of Bunny webhooks for the same video (sent while it encodes) is collapsed into one refresh instead of one Bunny API call and save per webhook.
+* Performance: dashboard-only code (settings, Video Control, generator, usage, newsletter invitation) is no longer loaded on visitors' page views, REST requests or cron.
+* Performance: no more disk checks for asset versions and no cron-schedule checks on front-end page views.
+* New: two syncs can no longer run at the same time, and a sync with no credentials stops at once.
+* New: `nahnu_video_synced` receives `$args['changed']`; new filters `nahnu_video_auto_refresh_stats` and `nahnu_video_webhook_throttle_seconds`.
+* Fixed: caption labels with accented or non-Latin characters were stored incorrectly.
 
 = 1.0.3 =
 * New: a one-time invitation to join the Nahnu Plugins newsletter, shown to administrators after installing or updating, only on the Dashboard, the Plugins screen and Nahnu Video's own screens. "No thanks" (or the X) hides it for good; "Join" hides it for good too. Nothing is sent unless you press Join; your server then sends only the email address you typed to the Nahnu Plugins newsletter through OttoKit, and you confirm by email before you're subscribed. See External services in this readme and our Privacy Policy.
